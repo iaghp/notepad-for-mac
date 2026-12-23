@@ -1,6 +1,5 @@
 #import "SessionStore.h"
 #import <CommonCrypto/CommonDigest.h>
-#import "LiveMarkdown.h"
 #include <math.h>
 #include <string.h>
 
@@ -136,6 +135,12 @@ static NSString *NPDecodeFileContents(NSData *contents, NSStringEncoding *encodi
     return self.dirty || self.filePath != nil || self.text.length > 0 || self.formatting.count > 0;
 }
 
+- (BOOL)usesMarkdownFileFormat {
+    if (self.filePath) return NPPathUsesMarkdown(self.filePath);
+    // A recovered draft can lose its file path when another tab owns the file.
+    return self.markdownSource != nil || self.markdownMode != NPMarkdownFormatted;
+}
+
 - (void)recordFileSnapshotWithContents:(NSData *)contents modificationDate:(NSDate *)date {
     self.fileModificationDate = date;
     self.fileContentDigest = NPFileContentDigest(contents);
@@ -178,7 +183,7 @@ static NSString *NPDecodeFileContents(NSData *contents, NSStringEncoding *encodi
 
     self.text = text;
     self.formatting = nil;
-    self.needsMarkdownImport = NPPathUsesMarkdown(self.filePath);
+    self.markdownMode = NPPathUsesMarkdown(self.filePath) ? NPMarkdownLiteralText : NPMarkdownFormatted;
     self.markdownSource = nil;
     self.selection = NSMakeRange(MIN(self.selection.location, text.length), 0);
     return NPFileReadUpdated;
@@ -247,39 +252,72 @@ static NSString *NPDecodeFileContents(NSData *contents, NSStringEncoding *encodi
 }
 
 
-- (BOOL)useMarkdownRepresentation:(BOOL)enabled
+// Toggling checkboxes adds or removes prefixes. Anchor the caret relative to the
+// end of the same line so prefixes on earlier tasks don't move it to another task.
+static NSUInteger TaskModeOffset(NSString *before, NSString *after, NSUInteger offset) {
+    if (offset >= before.length) return after.length;
+    NSUInteger oldStart = 0, newStart = 0;
+    while (newStart < after.length) {
+        NSUInteger oldEnd, newEnd;
+        [before getLineStart:NULL end:&oldEnd contentsEnd:NULL forRange:NSMakeRange(oldStart, 0)];
+        [after getLineStart:NULL end:&newEnd contentsEnd:NULL forRange:NSMakeRange(newStart, 0)];
+        if (offset < oldEnd) return newEnd - MIN(oldEnd - offset, newEnd - newStart);
+        oldStart = oldEnd;
+        newStart = newEnd;
+    }
+    return after.length;
+}
+
+- (BOOL)useMarkdownRepresentation:(NPMarkdownTextMode)mode
               readOriginalSource:(NSString *(^)(void))readOriginalSource {
-    if (!NPPathUsesMarkdown(self.filePath) || enabled != self.needsMarkdownImport) return NO;
+    if (!self.usesMarkdownFileFormat || mode == self.markdownMode) return NO;
 
     NSString *previousText = self.text;
+    BOOL changingTasks = self.markdownMode != NPMarkdownLiteralText && mode != NPMarkdownLiteralText;
+    NSString *source = previousText;
     NPBlockStyle trailing;
     NSUInteger level = NPTrailingListLevelFromSnapshot(self.formatting);
-    if (enabled) {
-        NSString *source = self.text;
+    if (self.markdownMode == NPMarkdownLiteralText) {
         if (NPHasMarkdownFormatting(self.formatting)) {
             // Combine literal Markdown with formatting created in the plain editor, such as checklist items.
             NSAttributedString *mixed = NPTextWithFormatting(self.text, self.formatting, &trailing);
-            source = NPEncodeMarkdownWithOptions(mixed, trailing, level, YES);
+            source = NPEncodeMarkdownWithOptions(mixed, trailing, level, NPMarkdownLiteralText);
         }
-        NSAttributedString *decoded = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+    } else {
+        NSAttributedString *document = NPTextWithFormatting(self.text, self.formatting, &trailing);
+        // A checkbox preference change should leave unrelated drafts and their undo history alone.
+        if (changingTasks && !NPMarkdownHasTasks(document, trailing)) {
+            self.markdownMode = mode;
+            return YES;
+        }
+        NSString *original = self.markdownSource;
+        if (!original && readOriginalSource) original = readOriginalSource();
+        source = NPEncodeMarkdownPreservingSource(document, trailing, level, self.markdownMode, original);
+    }
+
+    self.markdownMode = mode;
+    if (mode != NPMarkdownLiteralText) {
+        NSAttributedString *decoded = NPDecodeMarkdownWithOptions(source, &trailing, &level, mode == NPMarkdownFormatted);
         self.markdownSource = source;
         self.text = decoded.string;
         NSMutableDictionary *formatting = [NPFormattingSnapshot(decoded, trailing) mutableCopy];
         if (level) formatting[@"trailingListLevel"] = @(level);
         self.formatting = formatting;
     } else {
-        NSAttributedString *document = NPTextWithFormatting(self.text, self.formatting, &trailing);
-        NSString *source = self.markdownSource;
-        if (!source && readOriginalSource) source = readOriginalSource();
-        self.text = NPEncodeMarkdownPreservingSource(document, trailing, level, NO, source);
+        self.text = source;
         self.markdownSource = nil;
         self.formatting = nil;
     }
-    self.needsMarkdownImport = !enabled;
 
     NSRange selection = self.selection;
-    NSUInteger location = selection.location == previousText.length ? self.text.length : MIN(selection.location, self.text.length);
-    self.selection = NSMakeRange(location, MIN(selection.length, self.text.length - location));
+    if (changingTasks) {
+        NSUInteger start = TaskModeOffset(previousText, self.text, selection.location);
+        NSUInteger end = selection.length ? TaskModeOffset(previousText, self.text, NSMaxRange(selection)) : start;
+        self.selection = NSMakeRange(start, end - start);
+    } else {
+        NSUInteger location = selection.location == previousText.length ? self.text.length : MIN(selection.location, self.text.length);
+        self.selection = NSMakeRange(location, MIN(selection.length, self.text.length - location));
+    }
     return YES;
 }
 
@@ -301,7 +339,8 @@ static NSDictionary *NPEncodeNote(NPNote *note) {
         @"fileTextOptions": (id)note.fileTextOptions ?: NSNull.null,
         @"dirty": @(note.dirty),
         @"pinned": @(note.pinned),
-        @"markdownEnabled": @(note.needsMarkdownImport),
+        @"markdownEnabled": note.markdownMode == NPMarkdownLiteralText ? @YES : @NO,
+        @"literalMarkdownTasks": note.markdownMode == NPMarkdownLiteralTasks ? @YES : @NO,
         @"markdownSource": (id)note.markdownSource ?: NSNull.null,
         @"formatting": (id)note.formatting ?: NSNull.null,
         @"selectionLocation": @(location),
@@ -312,14 +351,14 @@ static NSDictionary *NPEncodeNote(NPNote *note) {
 // Older sessions kept the Markdown source but not the numbered markers. Copy only
 // markers, using the draft's paragraph ranges so unsaved edits keep their offsets.
 static void RestoreListMarkers(NPNote *note) {
-    if (!note.markdownSource.length || note.needsMarkdownImport || !note.formatting[@"blocks"] ||
+    if (!note.markdownSource.length || note.markdownMode == NPMarkdownLiteralText || !note.formatting[@"blocks"] ||
         note.formatting[@"listMarkers"]) return;
     NSArray *blocks = note.formatting[@"blocks"];
     if (![blocks isKindOfClass:NSArray.class] || [blocks indexOfObjectPassingTest:^BOOL(id run, NSUInteger idx, BOOL *stop) {
         return [run isKindOfClass:NSArray.class] && [[run lastObject] isEqual:@(NPBlockNumbered)];
     }] == NSNotFound) return;
     NSAttributedString *draft = NPTextWithFormatting(note.text, note.formatting, NULL);
-    NSAttributedString *original = NPDecodeMarkdown(note.markdownSource, NULL);
+    NSAttributedString *original = NPDecodeMarkdownWithOptions(note.markdownSource, NULL, NULL, note.markdownMode == NPMarkdownFormatted);
     NSMutableArray *markers = [NSMutableArray array];
     NSUInteger old = 0, current = 0;
     while (old < original.length && current < draft.length) {
@@ -394,7 +433,12 @@ static NPNote *NPDecodeNote(id value) {
     }
     note.dirty = [dirty boolValue];
     note.needsFileRefresh = note.filePath != nil && !note.dirty;
-    note.needsMarkdownImport = markdownEnabled ? [markdownEnabled boolValue] : NPPathUsesMarkdown(note.filePath);
+    // Older sessions used "markdownEnabled" to indicate raw source awaiting import.
+    BOOL raw = markdownEnabled ? [markdownEnabled boolValue] : NPPathUsesMarkdown(note.filePath);
+    if (raw) note.markdownMode = NPMarkdownLiteralText;
+    else if (NPIsBoolean(value[@"literalMarkdownTasks"]) && [value[@"literalMarkdownTasks"] boolValue]) {
+        note.markdownMode = NPMarkdownLiteralTasks;
+    }
     if ([value[@"markdownSource"] isKindOfClass:NSString.class]) note.markdownSource = value[@"markdownSource"];
     if ([formatting isKindOfClass:NSDictionary.class]) note.formatting = formatting;
     RestoreListMarkers(note);

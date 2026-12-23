@@ -10,6 +10,13 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy, readonly, nullable) NSString *destination;
 @end
 
+typedef NS_ENUM(NSUInteger, NPMarkdownTextMode) {
+    NPMarkdownFormatted,
+    NPMarkdownLiteralTasks,
+    NPMarkdownLiteralText,
+};
+
+BOOL NPMarkdownHasTasks(NSAttributedString *text, NPBlockStyle trailingBlock);
 NSMutableAttributedString *NPDecodeMarkdown(NSString *source, NPBlockStyle * _Nullable trailingBlock);
 NSString *NPEncodeMarkdown(NSAttributedString *text, NPBlockStyle trailingBlock);
 NSMutableAttributedString *NPDecodeMarkdownWithListLevel(NSString *source, NPBlockStyle * _Nullable trailingBlock,
@@ -18,9 +25,9 @@ NSMutableAttributedString *NPDecodeMarkdownWithOptions(NSString *source, NPBlock
                                                        NSUInteger * _Nullable trailingListLevel, BOOL checkboxesEnabled);
 NSString *NPEncodeMarkdownWithListLevel(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel);
 NSString *NPEncodeMarkdownWithOptions(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
-                                      BOOL preserveLiteralText);
+                                      NPMarkdownTextMode mode);
 NSString *NPEncodeMarkdownPreservingSource(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
-                                            BOOL preserveLiteralText, NSString * _Nullable originalSource);
+                                            NPMarkdownTextMode mode, NSString * _Nullable originalSource);
 NPInlineMatch * _Nullable NPMarkdownInlineEndingAt(NSString *line, NSUInteger end);
 
 NS_ASSUME_NONNULL_END
