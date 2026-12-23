@@ -309,6 +309,38 @@ static NSDictionary *NPEncodeNote(NPNote *note) {
     };
 }
 
+// Older sessions kept the Markdown source but not the numbered markers. Copy only
+// markers, using the draft's paragraph ranges so unsaved edits keep their offsets.
+static void RestoreListMarkers(NPNote *note) {
+    if (!note.markdownSource.length || note.needsMarkdownImport || !note.formatting[@"blocks"] ||
+        note.formatting[@"listMarkers"]) return;
+    NSArray *blocks = note.formatting[@"blocks"];
+    if (![blocks isKindOfClass:NSArray.class] || [blocks indexOfObjectPassingTest:^BOOL(id run, NSUInteger idx, BOOL *stop) {
+        return [run isKindOfClass:NSArray.class] && [[run lastObject] isEqual:@(NPBlockNumbered)];
+    }] == NSNotFound) return;
+    NSAttributedString *draft = NPTextWithFormatting(note.text, note.formatting, NULL);
+    NSAttributedString *original = NPDecodeMarkdown(note.markdownSource, NULL);
+    NSMutableArray *markers = [NSMutableArray array];
+    NSUInteger old = 0, current = 0;
+    while (old < original.length && current < draft.length) {
+        NSRange from = [original.string paragraphRangeForRange:NSMakeRange(old, 0)];
+        NSRange to = [draft.string paragraphRangeForRange:NSMakeRange(current, 0)];
+        NSString *marker = NPListMarkerAt(original, old);
+        BOOL numbered = [[draft attribute:NPBlockStyleAttribute atIndex:current effectiveRange:NULL]
+                          unsignedIntegerValue] == NPBlockNumbered;
+        if ((marker != nil) != numbered || NPListLevelAt(original, old) != NPListLevelAt(draft, current)) return;
+        if (marker) [markers addObject:@[@(to.location), @(to.length), marker]];
+        old = NSMaxRange(from);
+        current = NSMaxRange(to);
+    }
+    if (old != original.length || current != draft.length) return;
+    if (markers.count) {
+        NSMutableDictionary *formatting = [note.formatting mutableCopy];
+        formatting[@"listMarkers"] = markers;
+        note.formatting = formatting;
+    }
+}
+
 static NPNote *NPDecodeNote(id value) {
     if (![value isKindOfClass:NSDictionary.class]) {
         return nil;
@@ -365,6 +397,7 @@ static NPNote *NPDecodeNote(id value) {
     note.needsMarkdownImport = markdownEnabled ? [markdownEnabled boolValue] : NPPathUsesMarkdown(note.filePath);
     if ([value[@"markdownSource"] isKindOfClass:NSString.class]) note.markdownSource = value[@"markdownSource"];
     if ([formatting isKindOfClass:NSDictionary.class]) note.formatting = formatting;
+    RestoreListMarkers(note);
     note.pinned = note.pinnable && NPIsBoolean(pinned) && [pinned boolValue];
     location = MIN(location, note.text.length);
     note.selection = NSMakeRange(location, MIN(length, note.text.length - location));
