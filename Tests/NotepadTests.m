@@ -32,6 +32,7 @@ static void Expect(BOOL condition, NSString *message) {
 
 @interface NPLiveEditor (CheckboxHitTesting)
 - (NPBlockStyle)blockForParagraph:(NSRange)paragraph;
+- (NSUInteger)numberForListItemAtPosition:(NSUInteger)position;
 - (BOOL)checkboxHitRectContainsPoint:(NSPoint)point;
 - (BOOL)toggleTaskAtPoint:(NSPoint)point origin:(NSPoint)origin;
 - (NSRect)taskDragHandleForParagraph:(NSRange)paragraph origin:(NSPoint)origin;
@@ -1003,6 +1004,83 @@ static void TestMarkdownAndSnapshots(void) {
     puts("PASS Markdown and formatting snapshots");
 }
 
+
+static void TestImportedListNumbers(NPLiveEditor *editor) {
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:NO sortCompletedTasks:NO];
+    NSString *source = @"10. Buy milk\n11. Buy bread\n";
+    NPBlockStyle trailing;
+    NSUInteger level;
+    NSAttributedString *document = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+    [editor loadDocument:document trailingBlock:trailing listLevel:level];
+    [editor.tabUndoManager removeAllActions];
+    Select(editor, @"Buy milk".length);
+    Type(editor, @" today");
+    Expect([editor numberForListItemAtPosition:0] == 10 &&
+           [editor numberForListItemAtPosition:[editor.string rangeOfString:@"Buy bread"].location] == 11,
+           @"The editor numbers imported items from the first marker.");
+    NSDictionary *snapshot = editor.formattingSnapshot;
+    NSAttributedString *restored = NPTextWithFormatting(editor.string, snapshot, &trailing);
+    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NO, source)
+            isEqual:@"10. Buy milk today\n11. Buy bread\n"], @"Editing the first item keeps the file's starting number.");
+    NPNote *legacy = [NPNote new];
+    legacy.filePath = @"/tmp/list.md";
+    legacy.markdownSource = source;
+    legacy.text = editor.string;
+    legacy.dirty = YES;
+    NSMutableDictionary *oldFormatting = [snapshot mutableCopy];
+    [oldFormatting removeObjectForKey:@"listMarkers"];
+    legacy.formatting = oldFormatting;
+    NPSession *session = [NPSession new];
+    [session.notes addObject:legacy];
+    NSURL *folder = [NSFileManager.defaultManager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSURL *url = [folder URLByAppendingPathComponent:@"session.json"];
+    Expect([session writeToURL:url error:NULL], @"Write a draft from before marker storage.");
+    NPNote *reopened = [NPSession loadFromURL:url error:NULL].notes.firstObject;
+    Expect(reopened.dirty && [reopened.text isEqual:editor.string] && [reopened.formatting isEqual:snapshot],
+           @"Older drafts recover their original markers without overwriting unsaved text.");
+    [NSFileManager.defaultManager removeItemAtURL:folder error:NULL];
+
+    [editor loadDocument:restored trailingBlock:trailing listLevel:level];
+    Select(editor, 0);
+    Type(editor, @"A");
+    [editor.tabUndoManager undo];
+    [editor.tabUndoManager redo];
+    restored = NPTextWithFormatting(editor.string, editor.formattingSnapshot, &trailing);
+    Expect([NPEncodeMarkdownWithListLevel(restored, trailing, level) isEqual:@"10. ABuy milk today\n11. Buy bread\n"],
+           @"Typing at the start, undo and redo preserve the marker even without original source spans.");
+
+    source = @"99. Parent\r\n    0) Child\r\n    1) Next\r\n100. Last\r\n\r\n7. Separate";
+    document = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+    [editor loadDocument:document trailingBlock:trailing listLevel:level];
+    [editor.tabUndoManager removeAllActions];
+    Select(editor, [editor.string rangeOfString:@"Child"].location);
+    Type(editor, @"New ");
+    Expect([editor numberForListItemAtPosition:[editor.string rangeOfString:@"New"].location] == 0 &&
+           [editor numberForListItemAtPosition:[editor.string rangeOfString:@"Next"].location] == 1 &&
+           [editor numberForListItemAtPosition:[editor.string rangeOfString:@"Last"].location] == 100 &&
+           [editor numberForListItemAtPosition:[editor.string rangeOfString:@"Separate"].location] == 7,
+           @"Nested lists, zero starts and independent lists each count from their own marker.");
+    restored = NPTextWithFormatting(editor.string, editor.formattingSnapshot, &trailing);
+    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NO, source)
+            isEqual:[source stringByReplacingOccurrencesOfString:@"Child" withString:@"New Child"]],
+           @"Editing a nested first item preserves its parenthesis, indentation and line endings.");
+    Select(editor, editor.string.length);
+    Perform(editor, ^{ [editor insertNewline:nil]; });
+    Type(editor, @"More");
+    restored = NPTextWithFormatting(editor.string, editor.formattingSnapshot, &trailing);
+    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NO, source) hasSuffix:@"7. Separate\n8. More"],
+           @"A new item continues the imported sequence.");
+    source = @"10) One";
+    document = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+    [editor loadDocument:document trailingBlock:trailing listLevel:level];
+    Select(editor, editor.string.length);
+    Perform(editor, ^{ [editor insertNewline:nil]; });
+    Type(editor, @"Two");
+    restored = NPTextWithFormatting(editor.string, editor.formattingSnapshot, &trailing);
+    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NO, source) isEqual:@"10) One\n11) Two"],
+           @"Return also keeps the closing parenthesis of an imported list.");
+    puts("PASS imported Markdown list numbers");
+}
 
 static void TestMarkdownSourcePreservedOnSave(void) {
     NSString *original = @"# Heading\n\n***\n\n**bold with *italics***\n\n10. First\n11. Second\n\n"
@@ -4179,6 +4257,7 @@ int main(void) {
         TestCheckboxCursors(editor);
         TestScrolledCheckboxCursor();
         TestMarkdownAndSnapshots();
+        TestImportedListNumbers(editor);
         TestMarkdownSourcePreservedOnSave();
         TestMarkdownModeForFileNotes();
         TestBlankTabReuse();

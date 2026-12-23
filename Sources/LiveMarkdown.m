@@ -308,7 +308,7 @@ static NPBlockStyle NPTaskPrefix(NSString *line, NSUInteger *bodyStart) {
     return status == ' ' ? NPBlockTaskUnchecked : NPBlockTaskChecked;
 }
 
-static NPBlockStyle NPBlockPrefix(NSString *line, NSUInteger *bodyStart) {
+static NPBlockStyle NPBlockPrefix(NSString *line, NSUInteger *bodyStart, NSString **listMarker) {
     NSUInteger start = NPSkipSpaces(line, 0);
     if (start >= line.length || NPIndentColumns(line, start) > 32) return NPBlockBody;
     unichar marker = [line characterAtIndex:start];
@@ -342,6 +342,7 @@ static NPBlockStyle NPBlockPrefix(NSString *line, NSUInteger *bodyStart) {
         marker = [line characterAtIndex:end];
         if (marker != '.' && marker != ')') return NPBlockBody;
         end++;
+        if (listMarker) *listMarker = [line substringWithRange:NSMakeRange(start, end - start)];
         style = NPBlockNumbered;
     }
     *bodyStart = NPSkipSpaces(line, end);
@@ -423,7 +424,8 @@ static NSMutableAttributedString *NPDecodeMarkdownRecordingSource(NSString *sour
         }
         NSUInteger outputStart = result.length;
         NSUInteger bodyStart = 0;
-        NPBlockStyle style = NPBlockPrefix(line, &bodyStart);
+        NSString *listMarker = nil;
+        NPBlockStyle style = NPBlockPrefix(line, &bodyStart, &listMarker);
         if (!checkboxesEnabled && (style == NPBlockTaskUnchecked || style == NPBlockTaskChecked)) {
             NSString *literal = [source substringWithRange:NSMakeRange(position, end - position)];
             [result appendAttributedString:[[NSAttributedString alloc] initWithString:literal]];
@@ -448,6 +450,7 @@ static NSMutableAttributedString *NPDecodeMarkdownRecordingSource(NSString *sour
             if (paragraph.length) {
                 [result addAttribute:NPBlockStyleAttribute value:@(style) range:paragraph];
                 if (listLevel) [result addAttribute:NPListLevelAttribute value:@(listLevel) range:paragraph];
+                if (listMarker) [result addAttribute:NPListMarkerAttribute value:listMarker range:paragraph];
             } else if (trailingBlock) {
                 *trailingBlock = style;
                 if (trailingListLevel) *trailingListLevel = listLevel;
@@ -558,20 +561,31 @@ static NSString *NPEncodeInline(NSAttributedString *text, NSRange range, BOOL pr
     return result;
 }
 
-static void NPAppendEncodedBlock(NSMutableString *result, NPBlockStyle style, NSUInteger numbers[9], NSUInteger level) {
+typedef struct {
+    NSUInteger next;
+    BOOL parenthesis;
+} NPListCounter;
+
+static void NPAppendEncodedBlock(NSMutableString *result, NPBlockStyle style, NPListCounter numbers[9], NSUInteger level,
+                                 NSString *marker) {
     level = NPIsListBlock(style) ? MIN((NSUInteger)8, level) : 0;
-    for (NSUInteger deeper = level + 1; deeper < 9; deeper++) numbers[deeper] = 0;
+    for (NSUInteger deeper = level + 1; deeper < 9; deeper++) numbers[deeper].next = 0;
     if (NPIsListBlock(style)) {
         for (NSUInteger index = 0; index < level; index++) [result appendString:@"    "];
     } else {
-        for (NSUInteger index = 0; index < 9; index++) numbers[index] = 0;
+        for (NSUInteger index = 0; index < 9; index++) numbers[index].next = 0;
     }
     if (style == NPBlockNumbered) {
-        numbers[level]++;
-        [result appendFormat:@"%lu. ", (unsigned long)numbers[level]];
+        // Store the next number so zero is a valid starting ordinal.
+        NPListCounter *counter = &numbers[level];
+        if (marker || !counter->next) counter->parenthesis = [marker hasSuffix:@")"];
+        NSUInteger ordinal = counter->next ?: (marker ? marker.integerValue : 1);
+        counter->next = ordinal + 1;
+        if (marker && marker.integerValue == ordinal) [result appendFormat:@"%@ ", marker];
+        else [result appendFormat:@"%lu%@ ", (unsigned long)ordinal, counter->parenthesis ? @")" : @"."];
         return;
     }
-    numbers[level] = 0;
+    numbers[level].next = 0;
     if (style == NPBlockBullet) {
         [result appendString:@"- "];
     } else if (style == NPBlockTaskUnchecked || style == NPBlockTaskChecked) {
@@ -630,7 +644,7 @@ static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBloc
     NSMutableString *result = [NSMutableString string];
     NSString *source = text.string;
     NSUInteger position = 0;
-    NSUInteger numbers[9] = {0};
+    NPListCounter numbers[9] = {0};
     unichar fenceMarker = 0;
     NSUInteger fenceLength = 0;
     BOOL endsAtNewLine = YES;
@@ -655,7 +669,7 @@ static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBloc
             NSString *raw = [originalSource substringWithRange:span.sourceRange];
             if (span.fenced) {
                 [result appendString:raw];
-                for (NSUInteger index = 0; index < 9; index++) numbers[index] = 0;
+                for (NSUInteger index = 0; index < 9; index++) numbers[index].next = 0;
                 position = NSMaxRange(span.displayRange);
                 endsAtNewLine = [NSCharacterSet.newlineCharacterSet characterIsMember:[source characterAtIndex:position - 1]];
                 if (position < source.length &&
@@ -669,14 +683,10 @@ static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBloc
             }
 
             // Advance list state even when this paragraph uses its original numbering and delimiters.
-            NSMutableString *prefix = [NSMutableString string];
             NSUInteger level = NPListLevelAt(text, position);
-            NPAppendEncodedBlock(prefix, style, numbers, level);
-            if (style == NPBlockNumbered) {
-                NSScanner *scanner = [NSScanner scannerWithString:raw];
-                NSInteger ordinal;
-                if ([scanner scanInteger:&ordinal] && ordinal >= 0) numbers[level] = (NSUInteger)ordinal;
-            }
+            NSString *marker = NPListMarkerAt(text, position);
+            NPAppendEncodedBlock(nil, style, numbers, level, marker);
+            if (style == NPBlockNumbered && marker) numbers[level].next = marker.integerValue + 1;
             NSUInteger rawContentEnd;
             [raw getLineStart:NULL end:NULL contentsEnd:&rawContentEnd forRange:NSMakeRange(0, 0)];
             [result appendString:[raw substringToIndex:rawContentEnd]];
@@ -687,17 +697,17 @@ static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBloc
         }
         if ((style == NPBlockBody || insideFence) && (NPFenceLine(line, &fenceMarker, &fenceLength, NULL) || insideFence)) {
             [result appendString:line];
-            for (NSUInteger index = 0; index < 9; index++) numbers[index] = 0;
+            for (NSUInteger index = 0; index < 9; index++) numbers[index].next = 0;
         } else if (style == NPBlockCode) {
             NSUInteger nextRestored = [restoredStarts indexGreaterThanIndex:position];
             position = NPAppendEncodedCode(result, text, position, MIN(source.length, nextRestored), &endsAtNewLine);
-            for (NSUInteger index = 0; index < 9; index++) numbers[index] = 0;
+            for (NSUInteger index = 0; index < 9; index++) numbers[index].next = 0;
             continue;
         } else {
-            NPAppendEncodedBlock(result, style, numbers, NPListLevelAt(text, position));
+            NPAppendEncodedBlock(result, style, numbers, NPListLevelAt(text, position), NPListMarkerAt(text, position));
             NSString *encoded = NPEncodeInline(text, lineRange, preserveLiteralText);
             NSUInteger prefixEnd = 0;
-            if (!preserveLiteralText && style == NPBlockBody && NPBlockPrefix(encoded, &prefixEnd) != NPBlockBody) {
+            if (!preserveLiteralText && style == NPBlockBody && NPBlockPrefix(encoded, &prefixEnd, NULL) != NPBlockBody) {
                 NSUInteger marker = NPSkipSpaces(encoded, 0);
                 // For numbered lists escape the punctuation, rather than the initial digit.
                 while (marker < prefixEnd && [encoded characterAtIndex:marker] >= '0' && [encoded characterAtIndex:marker] <= '9') marker++;
@@ -715,7 +725,7 @@ static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBloc
         NPMarkdownSourceSpan *trailingSpan = spans[@(source.length)];
         if (trailingSpan) [result appendString:[originalSource substringWithRange:trailingSpan.sourceRange]];
         else if (trailingBlock == NPBlockCode && lastStyle != NPBlockCode) [result appendString:@"```\n```"];
-        else NPAppendEncodedBlock(result, trailingBlock, numbers, trailingListLevel);
+        else NPAppendEncodedBlock(result, trailingBlock, numbers, trailingListLevel, nil);
     }
     return result;
 }

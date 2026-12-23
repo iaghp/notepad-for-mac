@@ -31,9 +31,12 @@ extern NSAttributedStringKey const NPLinkDestinationAttribute;
 extern NSAttributedStringKey const NPPastedLinkDestinationAttribute;
 extern NSAttributedStringKey const NPCodeInfoAttribute;
 extern NSAttributedStringKey const NPListLevelAttribute;
+// The original Markdown marker (for example "10.") on an imported numbered item.
+extern NSAttributedStringKey const NPListMarkerAttribute;
 extern const NSUInteger NPMaxListLevel;
 
 NSUInteger NPListLevelAt(NSAttributedString *text, NSUInteger location);
+NSString * _Nullable NPListMarkerAt(NSAttributedString *text, NSUInteger location);
 NSUInteger NPTrailingListLevelFromSnapshot(NSDictionary * _Nullable snapshot);
 
 NSDictionary<NSString *, id> *NPFormattingSnapshot(NSAttributedString *text, NPBlockStyle trailingBlock);
