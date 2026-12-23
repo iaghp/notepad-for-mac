@@ -1837,11 +1837,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)reopenTab:(id)sender {
-    NPNote *note = self.session.closedNotes.lastObject;
+    NPNote *note = [self.session reopenLastClosedNote];
     if (!note) return;
-    [self.session.closedNotes removeLastObject];
-    [self.session.notes addObject:note];
-    note.needsFileRefresh = note.filePath != nil && !note.dirty;
+    self.needsSave = YES;
     [self selectNote:note];
     [self saveSessionShowingError:NO];
 }
