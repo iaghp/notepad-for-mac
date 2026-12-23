@@ -108,6 +108,8 @@ Notepad saves open tabs and their formatting in `~/Library/Application Support/c
 
 Notepad saves drafts even when automatic tab restore is off. Use **File → Restore Saved Tabs** to bring back drafts from a previous launch, or **⇧⌘T** to reopen a recently closed note. To save a standalone file, press **⌘S**. When you edit an existing file, Notepad keeps those changes in its draft until you save them to the file.
 
+If the file is already open, **⇧⌘T** recovers any unsaved edits from the closed tab as a separate untitled draft. If the closed tab had no edits, Notepad selects the existing tab.
+
 ## Install from the source ZIP
 
 1. On the repository’s main page, click the green **Code** button and choose **Download ZIP**.

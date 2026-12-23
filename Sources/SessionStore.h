@@ -51,6 +51,7 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 // Resolve the chosen path, returning nil if another open tab already owns it.
 - (nullable NSURL *)saveDestinationForNote:(NPNote *)note proposedURL:(NSURL *)url;
 - (void)recordClosedNote:(NPNote *)note;
+- (nullable NPNote *)reopenLastClosedNote;
 - (NSArray<NPNote *> *)notesInTabOrderWithPinning:(BOOL)pinning;
 - (void)deferOpenNotes;
 - (nullable NPNote *)restoreSavedNotes;

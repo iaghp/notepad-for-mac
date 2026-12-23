@@ -1647,6 +1647,60 @@ static void TestClosedDraftRetention(void) {
     puts("PASS closed draft retention");
 }
 
+static void TestReopenFileAlreadyOpen(void) {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *root = [manager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    NSURL *file = [root URLByAppendingPathComponent:@"reopen.txt"];
+    NSURL *alias = [root URLByAppendingPathComponent:@"alias.txt"];
+    NSURL *sessionURL = [root URLByAppendingPathComponent:@"session.json"];
+    NSData *original = [@"on disk" dataUsingEncoding:NSUTF8StringEncoding];
+    Expect([manager createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:NULL] &&
+           [original writeToURL:file atomically:YES] &&
+           [manager createSymbolicLinkAtURL:alias withDestinationURL:file error:NULL], @"Create a file and an alias.");
+
+    NPSession *session = [NPSession new];
+    NPNote *closed = [NPNote new];
+    NPNote *open = [NPNote new];
+    Expect([closed readFileFromURL:file error:NULL] == NPFileReadUpdated &&
+           [open readFileFromURL:file error:NULL] == NPFileReadUpdated, @"Both tabs start from the same file.");
+    closed.text = @"first draft";
+    closed.dirty = YES;
+    closed.pinned = YES;
+    closed.selection = NSMakeRange(2, 3);
+    [session recordClosedNote:closed];
+    open.text = @"second draft";
+    open.dirty = YES;
+    [session.notes addObject:open];
+    NPNote *draft = [session reopenLastClosedNote];
+    Expect(draft == closed && !draft.filePath && draft.dirty && !draft.fileContentDigest &&
+           !draft.fileModificationDate && !draft.needsFileRefresh && session.notes.count == 2,
+           @"Reopening detaches the old edit from the file and its snapshot.");
+    Expect(![session saveDestinationForNote:draft proposedURL:file] && ![session reopenLastClosedNote],
+           @"The current file is still protected and the history entry was consumed.");
+    session.selectedID = draft.identifier;
+    Expect([session writeToURL:sessionURL error:NULL], @"Save both drafts.");
+    NPSession *restored = [NPSession loadFromURL:sessionURL error:NULL];
+    NPNote *recovered = restored.notes.lastObject;
+    Expect(restored.notes.count == 2 && [restored.selectedID isEqual:draft.identifier] &&
+           [recovered.text isEqual:@"first draft"] && !recovered.filePath && recovered.dirty &&
+           recovered.pinned && NSEqualRanges(recovered.selection, closed.selection) &&
+           [restored.notes.firstObject.text isEqual:@"second draft"] && restored.notes.firstObject.dirty &&
+           [restored.notes.firstObject.filePath isEqual:file.path] && [[NSData dataWithContentsOfURL:file] isEqual:original],
+           @"Both edits survive relaunch, only the current one owns the path, and the file is unchanged.");
+
+    NPNote *clean = [NPNote new];
+    Expect([clean readFileFromURL:alias error:NULL] == NPFileReadUpdated, @"Open the same file through a symlink.");
+    [session recordClosedNote:clean];
+    Expect([session reopenLastClosedNote] == open && session.notes.count == 2 && !session.closedNotes.count &&
+           [open.text isEqual:@"second draft"], @"A clean closed tab selects the open edit through an alias.");
+    [session.notes removeObjectIdenticalTo:open];
+    [session recordClosedNote:open];
+    Expect([session reopenLastClosedNote] == open && [open.filePath isEqual:file.path] && open.dirty &&
+           !open.needsFileRefresh, @"With no conflict, the edited file reopens normally.");
+    [manager removeItemAtURL:root error:NULL];
+    puts("PASS reopen file already open");
+}
+
 static void TestSavedFileConflicts(void) {
     NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSURL *root = [NSURL fileURLWithPath:directory isDirectory:YES];
@@ -4131,6 +4185,7 @@ int main(void) {
         TestSessionLocations();
         TestSessionRoundTrip();
         TestClosedDraftRetention();
+        TestReopenFileAlreadyOpen();
         TestSavedFileConflicts();
         TestSaveAsOpenNote();
         TestRestoredFileRefresh();

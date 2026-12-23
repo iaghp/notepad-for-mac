@@ -483,14 +483,18 @@ static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger i
     return note;
 }
 
-- (NSURL *)saveDestinationForNote:(NPNote *)note proposedURL:(NSURL *)url {
-    NSURL *destination = url.URLByResolvingSymlinksInPath;
+- (NPNote *)openNoteForResolvedPath:(NSString *)path excluding:(NPNote *)note {
     for (NPNote *other in self.notes) {
         if (other == note || !other.filePath) continue;
-        if ([other.filePath isEqualToString:destination.path] ||
-            [other.filePath.stringByResolvingSymlinksInPath isEqualToString:destination.path]) return nil;
+        if ([other.filePath isEqualToString:path] ||
+            [other.filePath.stringByResolvingSymlinksInPath isEqualToString:path]) return other;
     }
-    return destination;
+    return nil;
+}
+
+- (NSURL *)saveDestinationForNote:(NPNote *)note proposedURL:(NSURL *)url {
+    NSURL *destination = url.URLByResolvingSymlinksInPath;
+    return [self openNoteForResolvedPath:destination.path excluding:note] ? nil : destination;
 }
 
 - (void)recordClosedNote:(NPNote *)note {
@@ -507,6 +511,29 @@ static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger i
         if (++savedFiles > savedFileHistoryLimit) [expired addIndex:index - 1];
     }
     [self.closedNotes removeObjectsAtIndexes:expired];
+}
+
+- (NPNote *)reopenLastClosedNote {
+    NPNote *note = self.closedNotes.lastObject;
+    if (!note) return nil;
+    [self.closedNotes removeLastObject];
+
+    if (note.filePath) {
+        NSString *path = [NSURL fileURLWithPath:note.filePath].URLByResolvingSymlinksInPath.path;
+        NPNote *open = [self openNoteForResolvedPath:path excluding:note];
+        if (open) {
+            if (!note.dirty) return open;
+            // Recover the edits as a draft. Only the existing tab can save back to this file.
+            note.filePath = nil;
+            note.fileModificationDate = nil;
+            note.fileContentDigest = nil;
+            note.fileTextOptions = nil;
+            note.fileEncoding = NSUTF8StringEncoding;
+        }
+    }
+    note.needsFileRefresh = note.filePath != nil && !note.dirty;
+    [self.notes addObject:note];
+    return note;
 }
 
 - (void)deferOpenNotes {
