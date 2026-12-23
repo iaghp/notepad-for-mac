@@ -70,9 +70,11 @@ Thanks to the people who helped improve Notepad.
 
 <a href="https://github.com/2deva"><img src="https://github.com/2deva.png?size=80" alt="@2deva" width="40"></a>
 <a href="https://github.com/Haasini-kudala"><img src="https://github.com/Haasini-kudala.png?size=80" alt="@Haasini-kudala" width="40"></a>
+<a href="https://github.com/hnln9063"><img src="https://github.com/hnln9063.png?size=80" alt="@hnln9063" width="40"></a>
 
 - [@2deva](https://github.com/2deva) added [spell check](https://github.com/kudala-bharani/notepad-for-mac/pull/20) and improved the [checkbox cursor](https://github.com/kudala-bharani/notepad-for-mac/pull/19).
 - [@Haasini-kudala](https://github.com/Haasini-kudala) improved [tab clicks](https://github.com/kudala-bharani/notepad-for-mac/pull/66) and [checklist ordering](https://github.com/kudala-bharani/notepad-for-mac/pull/21).
+- H N Lakshmi Narasimha ([@hnln9063](https://github.com/hnln9063)) fixed [Save As conflicts](https://github.com/kudala-bharani/notepad-for-mac/pull/165) and the [`1)` list shortcut](https://github.com/kudala-bharani/notepad-for-mac/pull/166), and reported issues with draft recovery, list numbering, and task markers.
 
 OpenAI’s coding assistant helped build [Notepad Dev](https://github.com/kudala-bharani/notepad-for-mac/pull/145) and write regression tests for draft storage.
 
