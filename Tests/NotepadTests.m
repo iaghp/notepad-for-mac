@@ -999,7 +999,7 @@ static void TestMarkdownAndSnapshots(void) {
            @"Pasting Markdown with checkboxes off preserves the task syntax as text.");
     Expect(BlockAt(decoded, 0) == NPBlockHeading1 && BlockAt(decoded, 8) == NPBlockBody,
            @"Checkbox import can be disabled independently of Markdown headings.");
-    Expect([NPEncodeMarkdownWithOptions(decoded, trailing, trailingLevel, YES) isEqualToString:source],
+    Expect([NPEncodeMarkdownWithOptions(decoded, trailing, trailingLevel, NPMarkdownLiteralText) isEqualToString:source],
            @"Saving mixed formatting can retain literal Markdown source.");
     puts("PASS Markdown and formatting snapshots");
 }
@@ -1020,7 +1020,7 @@ static void TestImportedListNumbers(NPLiveEditor *editor) {
            @"The editor numbers imported items from the first marker.");
     NSDictionary *snapshot = editor.formattingSnapshot;
     NSAttributedString *restored = NPTextWithFormatting(editor.string, snapshot, &trailing);
-    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NO, source)
+    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NPMarkdownFormatted, source)
             isEqual:@"10. Buy milk today\n11. Buy bread\n"], @"Editing the first item keeps the file's starting number.");
     NPNote *legacy = [NPNote new];
     legacy.filePath = @"/tmp/list.md";
@@ -1061,14 +1061,14 @@ static void TestImportedListNumbers(NPLiveEditor *editor) {
            [editor numberForListItemAtPosition:[editor.string rangeOfString:@"Separate"].location] == 7,
            @"Nested lists, zero starts and independent lists each count from their own marker.");
     restored = NPTextWithFormatting(editor.string, editor.formattingSnapshot, &trailing);
-    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NO, source)
+    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NPMarkdownFormatted, source)
             isEqual:[source stringByReplacingOccurrencesOfString:@"Child" withString:@"New Child"]],
            @"Editing a nested first item preserves its parenthesis, indentation and line endings.");
     Select(editor, editor.string.length);
     Perform(editor, ^{ [editor insertNewline:nil]; });
     Type(editor, @"More");
     restored = NPTextWithFormatting(editor.string, editor.formattingSnapshot, &trailing);
-    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NO, source) hasSuffix:@"7. Separate\n8. More"],
+    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NPMarkdownFormatted, source) hasSuffix:@"7. Separate\n8. More"],
            @"A new item continues the imported sequence.");
     source = @"10) One";
     document = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
@@ -1077,7 +1077,7 @@ static void TestImportedListNumbers(NPLiveEditor *editor) {
     Perform(editor, ^{ [editor insertNewline:nil]; });
     Type(editor, @"Two");
     restored = NPTextWithFormatting(editor.string, editor.formattingSnapshot, &trailing);
-    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NO, source) isEqual:@"10) One\n11) Two"],
+    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NPMarkdownFormatted, source) isEqual:@"10) One\n11) Two"],
            @"Return also keeps the closing parenthesis of an imported list.");
     puts("PASS imported Markdown list numbers");
 }
@@ -1089,7 +1089,7 @@ static void TestMarkdownSourcePreservedOnSave(void) {
     NSUInteger level;
     NSMutableAttributedString *edited = NPDecodeMarkdownWithListLevel(original, &trailing, &level);
     [edited appendAttributedString:[[NSAttributedString alloc] initWithString:@"\nAdded line.\n"]];
-    Expect([NPEncodeMarkdownPreservingSource(edited, trailing, level, NO, original)
+    Expect([NPEncodeMarkdownPreservingSource(edited, trailing, level, NPMarkdownFormatted, original)
             isEqualToString:[original stringByAppendingString:@"\nAdded line.\n"]],
            @"An appended paragraph preserves the original divider, emphasis, numbering, and adjacent fences.");
 
@@ -1100,19 +1100,19 @@ static void TestMarkdownSourcePreservedOnSave(void) {
     NSString *expected = [original stringByReplacingOccurrencesOfString:@"Heading" withString:@"New heading"];
     expected = [expected stringByReplacingOccurrencesOfString:@"Second" withString:@"Changed task"];
     expected = [expected stringByAppendingString:@"\nAdded line.\n"];
-    Expect([NPEncodeMarkdownPreservingSource(edited, trailing, level, NO, original) isEqualToString:expected],
+    Expect([NPEncodeMarkdownPreservingSource(edited, trailing, level, NPMarkdownFormatted, original) isEqualToString:expected],
            @"Disjoint edits regenerate the affected paragraphs and preserve the original Markdown between them.");
 
     NSRange firstFence = [edited.string rangeOfString:@"let a = 1"];
     [edited replaceCharactersInRange:firstFence withString:@"let a = 3"];
     expected = [expected stringByReplacingOccurrencesOfString:@"let a = 1" withString:@"let a = 3"];
-    Expect([NPEncodeMarkdownPreservingSource(edited, trailing, level, NO, original) isEqualToString:expected],
+    Expect([NPEncodeMarkdownPreservingSource(edited, trailing, level, NPMarkdownFormatted, original) isEqualToString:expected],
            @"Regenerating one code block does not absorb a neighboring unchanged block in the same language.");
 
     NSString *fenceAtEnd = @"~~~\r\nexample\r\n~~~";
     edited = NPDecodeMarkdownWithListLevel(fenceAtEnd, &trailing, &level);
     [edited appendAttributedString:[[NSAttributedString alloc] initWithString:@"Another paragraph"]];
-    Expect([NPEncodeMarkdownPreservingSource(edited, trailing, level, NO, fenceAtEnd)
+    Expect([NPEncodeMarkdownPreservingSource(edited, trailing, level, NPMarkdownFormatted, fenceAtEnd)
             isEqualToString:[fenceAtEnd stringByAppendingString:@"\r\nAnother paragraph"]],
            @"Preserving an end-of-file fence adds a separator before newly appended text.");
 
@@ -1132,7 +1132,7 @@ static void TestMarkdownSourcePreservedOnSave(void) {
     Expect([reopened.markdownSource isEqualToString:fenceAtEnd],
            @"The exact original Markdown survives restarting with unsaved edits.");
     NSAttributedString *restored = NPTextWithFormatting(reopened.text, reopened.formatting, &trailing);
-    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NO, reopened.markdownSource)
+    Expect([NPEncodeMarkdownPreservingSource(restored, trailing, level, NPMarkdownFormatted, reopened.markdownSource)
             isEqualToString:[fenceAtEnd stringByAppendingString:@"\r\nAnother paragraph"]],
            @"Saving after restoring the draft preserves the original fence syntax.");
     [NSFileManager.defaultManager removeItemAtURL:directory error:NULL];
@@ -1145,12 +1145,12 @@ static void TestMarkdownModeForFileNotes(void) {
     NPNote *note = [NPNote new];
     note.filePath = @"/tmp/sample.md";
     note.text = source;
-    note.needsMarkdownImport = YES;
+    note.markdownMode = NPMarkdownLiteralText;
     note.selection = NSMakeRange(source.length, 0);
     NPNoteSearchMatch *rawMatch = NPSearchNotes(@[note], @"invoice").firstObject.matches.firstObject;
     Expect(NSEqualRanges(rawMatch.range, [source rangeOfString:@"invoice"]), @"Search finds the raw Markdown offset.");
 
-    Expect([note useMarkdownRepresentation:YES readOriginalSource:nil] && !note.needsMarkdownImport,
+    Expect([note useMarkdownRepresentation:NPMarkdownFormatted readOriginalSource:nil] && note.markdownMode == NPMarkdownFormatted,
            @"Turning Markdown on converts the already-open raw document.");
     Expect([note.text isEqualToString:@"Heading\n\nThis is an invoice.\n"] && [note.markdownSource isEqualToString:source],
            @"The rendered text and exact source are retained separately.");
@@ -1159,13 +1159,13 @@ static void TestMarkdownModeForFileNotes(void) {
     Expect(NSEqualRanges(styledMatch.range, [note.text rangeOfString:@"invoice"]) && !NSEqualRanges(styledMatch.range, rawMatch.range),
            @"Search matches the visible text after changing modes.");
 
-    Expect([note useMarkdownRepresentation:NO readOriginalSource:nil] &&
-           note.needsMarkdownImport && [note.text isEqualToString:source] && !note.dirty,
+    Expect([note useMarkdownRepresentation:NPMarkdownLiteralText readOriginalSource:nil] &&
+           note.markdownMode == NPMarkdownLiteralText && [note.text isEqualToString:source] && !note.dirty,
            @"Turning Markdown off restores the original source without marking the file edited.");
-    Expect(![note useMarkdownRepresentation:NO readOriginalSource:nil],
+    Expect(![note useMarkdownRepresentation:NPMarkdownLiteralText readOriginalSource:nil],
            @"Reapplying the current mode leaves the document alone.");
 
-    [note useMarkdownRepresentation:YES readOriginalSource:nil];
+    [note useMarkdownRepresentation:NPMarkdownFormatted readOriginalSource:nil];
     NPBlockStyle trailing;
     NSMutableAttributedString *edited = NPTextWithFormatting(note.text, note.formatting, &trailing);
     [edited appendAttributedString:[[NSAttributedString alloc] initWithString:@"Additional draft text.\n"]];
@@ -1174,19 +1174,90 @@ static void TestMarkdownModeForFileNotes(void) {
     note.dirty = YES;
     // Older restored drafts did not include a source copy.
     note.markdownSource = nil;
-    Expect([note useMarkdownRepresentation:NO readOriginalSource:^{ return source; }] &&
+    Expect([note useMarkdownRepresentation:NPMarkdownLiteralText readOriginalSource:^{ return source; }] &&
            [note.text isEqualToString:[source stringByAppendingString:@"Additional draft text.\n"]] && note.dirty,
            @"Switching off keeps edits in an older draft and preserves its unchanged source.");
-    Expect([note useMarkdownRepresentation:YES readOriginalSource:nil] &&
+    Expect([note useMarkdownRepresentation:NPMarkdownFormatted readOriginalSource:nil] &&
            [note.text hasSuffix:@"Additional draft text.\n"] && note.dirty,
            @"Switching back on keeps the same unsaved edits.");
 
     NPNote *plain = [NPNote new];
     plain.filePath = @"/tmp/plain.txt";
     plain.text = @"# Literal heading";
-    Expect(![plain useMarkdownRepresentation:YES readOriginalSource:nil] && [plain.text isEqualToString:@"# Literal heading"],
+    Expect(![plain useMarkdownRepresentation:NPMarkdownFormatted readOriginalSource:nil] && [plain.text isEqualToString:@"# Literal heading"],
            @"Toggling Markdown does not reinterpret a plain text file.");
     puts("PASS switching Markdown representation");
+}
+
+static void TestMarkdownFileTaskMarkers(void) {
+    NSString *source = @"- [x] Paid rent\n- [ ] Buy bread\n";
+    NSURL *folder = [NSFileManager.defaultManager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    NSURL *file = [folder URLByAppendingPathComponent:@"tasks.md"];
+    [NSFileManager.defaultManager createDirectoryAtURL:folder withIntermediateDirectories:YES attributes:nil error:NULL];
+    NPNote *note = [NPNote new];
+    Expect([source writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:NULL] &&
+           [note readFileFromURL:file error:NULL] == NPFileReadUpdated, @"Read a Markdown file with both task states.");
+    [note useMarkdownRepresentation:NPMarkdownLiteralTasks readOriginalSource:nil];
+    Expect([note.text isEqual:source] && !NPHasMarkdownFormatting(note.formatting) && !note.dirty,
+           @"Opening Markdown with checkboxes off leaves both task markers visible as text.");
+    [note useMarkdownRepresentation:NPMarkdownFormatted readOriginalSource:nil];
+    NSAttributedString *document = NPTextWithFormatting(note.text, note.formatting, NULL);
+    Expect([note.text isEqual:@"Paid rent\nBuy bread\n"] && BlockAt(document, 0) == NPBlockTaskChecked &&
+           BlockAt(document, 10) == NPBlockTaskUnchecked && !note.dirty,
+           @"Enabling checkboxes makes both tasks interactive with their original states.");
+    [note useMarkdownRepresentation:NPMarkdownLiteralTasks readOriginalSource:nil];
+    Expect([note.text isEqual:source] && !note.dirty, @"Turning off checkboxes restores the exact markers.");
+
+    note.text = @"- [x] Paid rent\n- [X] Buy milk\n";
+    note.selection = [note.text rangeOfString:@"milk"];
+    note.dirty = YES;
+    NPSession *session = [NPSession new];
+    [session.notes addObject:note];
+    NSURL *url = [folder URLByAppendingPathComponent:@"session.json"];
+    Expect([session writeToURL:url error:NULL], @"Save a draft containing edited literal markers.");
+    NPNote *restored = [NPSession loadFromURL:url error:NULL].notes.firstObject;
+    Expect(restored.markdownMode == NPMarkdownLiteralTasks && [restored.text isEqual:note.text] && restored.dirty,
+           @"Restoring a dirty draft retains its checkbox representation.");
+    [session.notes removeAllObjects];
+    NPNote *owner = [NPNote new];
+    [owner readFileFromURL:file error:NULL];
+    [session.notes addObject:owner];
+    [session recordClosedNote:restored];
+    Expect([session reopenLastClosedNote] == restored && !restored.filePath && restored.usesMarkdownFileFormat,
+           @"Recovering a conflicting draft as untitled keeps its Markdown interpretation.");
+    [restored useMarkdownRepresentation:NPMarkdownFormatted readOriginalSource:nil];
+    document = NPTextWithFormatting(restored.text, restored.formatting, NULL);
+    Expect([restored.text isEqual:@"Paid rent\nBuy milk\n"] && BlockAt(document, 10) == NPBlockTaskChecked && restored.dirty,
+           @"Switching on checkboxes honors edited markers and unsaved task text.");
+    Expect(NSEqualRanges(restored.selection, [restored.text rangeOfString:@"milk"]),
+           @"The selected word stays selected when the task prefixes disappear.");
+    [restored useMarkdownRepresentation:NPMarkdownLiteralText readOriginalSource:nil];
+    Expect([restored.text isEqual:note.text], @"Turning Markdown off preserves the edited uppercase marker.");
+    Expect([[NSString stringWithContentsOfURL:file encoding:NSUTF8StringEncoding error:NULL] isEqual:source],
+           @"Toggling the task display never writes draft edits to disk.");
+    [NSFileManager.defaultManager removeItemAtURL:folder error:NULL];
+
+    source = @"# Tasks\r\n    * [X] Pay **rent**\r\n~~~\r\n- [ ] Code\r\n~~~\r\n+ [ ]";
+    note = [NPNote new];
+    note.filePath = @"/tmp/nested.markdown";
+    note.text = source;
+    note.markdownMode = NPMarkdownLiteralText;
+    [note useMarkdownRepresentation:NPMarkdownLiteralTasks readOriginalSource:nil];
+    NPBlockStyle trailing;
+    NSMutableAttributedString *mixed = NPTextWithFormatting(note.text, note.formatting, &trailing);
+    Expect(BlockAt(mixed, 0) == NPBlockHeading1 && [mixed.string containsString:@"    * [X] Pay **rent**"] &&
+           BlockAt(mixed, [mixed.string rangeOfString:@"- [ ] Code"].location) == NPBlockCode,
+           @"Headings and fenced code still render while nested task lines stay literal.");
+    [mixed replaceCharactersInRange:[mixed.string rangeOfString:@"rent"] withString:@"bills"];
+    Expect([NPEncodeMarkdownPreservingSource(mixed, trailing, 0, note.markdownMode, source)
+            isEqual:[source stringByReplacingOccurrencesOfString:@"rent" withString:@"bills"]],
+           @"A task edit keeps indentation, inline syntax, fences, CRLF and an empty last task.");
+    NSAttributedString *literal = [[NSAttributedString alloc] initWithString:@"- [ ] New\n# Literal\n"];
+    Expect([NPEncodeMarkdownPreservingSource(literal, NPBlockBody, 0, NPMarkdownLiteralTasks, nil)
+            isEqual:@"- [ ] New\n\\# Literal\n"], @"Literal tasks save as Markdown without unescaping unrelated text.");
+    Expect(!NPMarkdownHasTasks(NPDecodeMarkdown(@"~~~\n- [x] Example\n~~~", NULL), NPBlockBody),
+           @"A task example in code alone does not require a checkbox conversion.");
+    puts("PASS Markdown file task markers");
 }
 
 static void TestSettingsDefaults(void) {
@@ -1344,8 +1415,8 @@ static void TestNoteSearchPages(void) {
     NPNote *second = [NPNote new];
     second.filePath = @"/tmp/Other.md";
     second.text = @"# **banana**";
-    second.needsMarkdownImport = YES;
-    [second useMarkdownRepresentation:YES readOriginalSource:nil];
+    second.markdownMode = NPMarkdownLiteralText;
+    [second useMarkdownRepresentation:NPMarkdownFormatted readOriginalSource:nil];
     NSArray<NPNoteSearchSource *> *sources = @[
         [[NPNoteSearchSource alloc] initWithNote:first text:first.text],
         [[NPNoteSearchSource alloc] initWithNote:second text:second.text],
@@ -1923,7 +1994,7 @@ static void TestRestoredFileRefresh(void) {
 
     NPSession *restored = [NPSession loadFromURL:sessionURL error:NULL];
     NPNote *first = [restored restoreSavedNotes];
-    Expect([first refreshFileIfNeeded] && [first.text isEqualToString:@"# New"] && first.needsMarkdownImport &&
+    Expect([first refreshFileIfNeeded] && [first.text isEqualToString:@"# New"] && first.markdownMode == NPMarkdownLiteralText &&
            first.pinned && first.selection.location == first.text.length,
            @"A deferred clean file loads the newer contents and retains its pin with a valid caret.");
     Expect(![first refreshFileIfNeeded], @"The clean note refreshes only once when restored.");
@@ -4260,6 +4331,7 @@ int main(void) {
         TestImportedListNumbers(editor);
         TestMarkdownSourcePreservedOnSave();
         TestMarkdownModeForFileNotes();
+        TestMarkdownFileTaskMarkers();
         TestBlankTabReuse();
         TestSessionLocations();
         TestSessionRoundTrip();

@@ -695,6 +695,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     BOOL wasSidebar = self.showsTabsInSidebar;
     BOOL wasPinningEnabled = self.pinsTabs;
     BOOL wasMarkdownEnabled = self.markdownEnabled;
+    BOOL wereCheckboxesEnabled = self.checkboxesEnabled;
     [self readSettings];
     [self applyTheme];
     [self applyEditorTypography];
@@ -707,7 +708,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.currentNoteFindMenuItem.hidden = !self.searchAcrossNotes;
     self.pinTabMenuItem.hidden = !self.pinsTabs;
     [self dismissNoteSearch];
-    if (self.markdownEnabled != wasMarkdownEnabled) {
+    if (self.markdownEnabled != wasMarkdownEnabled || self.checkboxesEnabled != wereCheckboxesEnabled) {
         for (NPNote *note in self.session.notes) [self updateMarkdownRepresentationForNote:note];
     }
     if (!self.kanbanEnabled && self.kanbanTab) [self closeKanbanTab];
@@ -1559,10 +1560,15 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     return [note textFromFileSnapshot];
 }
 
+- (NPMarkdownTextMode)preferredMarkdownMode {
+    if (!self.markdownEnabled) return NPMarkdownLiteralText;
+    return self.checkboxesEnabled ? NPMarkdownFormatted : NPMarkdownLiteralTasks;
+}
+
 - (void)updateMarkdownRepresentationForNote:(NPNote *)note {
     NSString *previousText = note.text;
     NSDictionary *previousFormatting = note.formatting ?: @{};
-    if (![note useMarkdownRepresentation:self.markdownEnabled readOriginalSource:^{
+    if (![note useMarkdownRepresentation:self.preferredMarkdownMode readOriginalSource:^{
         return [self originalMarkdownSourceForNote:note];
     }]) return;
 
@@ -2408,13 +2414,14 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSError *error = nil;
     NSString *content = note.text;
     BOOL markdownFile = NPPathUsesMarkdown(url.path);
-    BOOL preservesMarkdownSource = note.needsMarkdownImport || (!NPPathUsesMarkdown(note.filePath) && !self.markdownEnabled);
+    NPMarkdownTextMode mode = note.usesMarkdownFileFormat ? note.markdownMode : self.preferredMarkdownMode;
+    BOOL preservesMarkdownSource = mode == NPMarkdownLiteralText;
     if (markdownFile && (NPHasMarkdownFormatting(note.formatting) || !preservesMarkdownSource)) {
         NPBlockStyle trailing = NPBlockBody;
         NSAttributedString *document = NPTextWithFormatting(note.text, note.formatting, &trailing);
         NSString *originalSource = preservesMarkdownSource ? nil : [self originalMarkdownSourceForNote:note];
         content = NPEncodeMarkdownPreservingSource(document, trailing, NPTrailingListLevelFromSnapshot(note.formatting),
-                                                   preservesMarkdownSource, originalSource);
+                                                   mode, originalSource);
     }
     NSData *data = [note encodedFileContentsForText:content normalizedText:&content];
     if (!data) {
@@ -2426,7 +2433,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         return;
     }
     note.filePath = url.path;
-    note.needsMarkdownImport = markdownFile && preservesMarkdownSource;
+    note.markdownMode = markdownFile ? mode : NPMarkdownFormatted;
     note.markdownSource = markdownFile && !preservesMarkdownSource ? content : nil;
     note.dirty = NO;
     [note recordFileSnapshotWithContents:data modificationDate:NPFileModificationDate(url)];

@@ -258,9 +258,12 @@ static NSUInteger NPSkipSpaces(NSString *line, NSUInteger position) {
     return position;
 }
 
+static BOOL NPIsTaskBlock(NPBlockStyle style) {
+    return style == NPBlockTaskUnchecked || style == NPBlockTaskChecked;
+}
+
 static BOOL NPIsListBlock(NPBlockStyle style) {
-    return style == NPBlockBullet || style == NPBlockNumbered ||
-           style == NPBlockTaskUnchecked || style == NPBlockTaskChecked;
+    return style == NPBlockBullet || style == NPBlockNumbered || NPIsTaskBlock(style);
 }
 
 static NSUInteger NPIndentColumns(NSString *line, NSUInteger end) {
@@ -350,6 +353,28 @@ static NPBlockStyle NPBlockPrefix(NSString *line, NSUInteger *bodyStart, NSStrin
     return style == NPBlockBullet ? NPTaskPrefix(line, bodyStart) : style;
 }
 
+static BOOL NPLiteralTaskLine(NSString *line) {
+    NSUInteger bodyStart = 0;
+    return NPIsTaskBlock(NPBlockPrefix(line, &bodyStart, NULL));
+}
+
+BOOL NPMarkdownHasTasks(NSAttributedString *text, NPBlockStyle trailingBlock) {
+    if (NPIsTaskBlock(trailingBlock)) return YES;
+    NSUInteger position = 0;
+    while (position < text.length) {
+        NPBlockStyle style = [[text attribute:NPBlockStyleAttribute atIndex:position effectiveRange:NULL] integerValue];
+        if (NPIsTaskBlock(style)) return YES;
+        NSUInteger end, contentEnd;
+        [text.string getLineStart:NULL end:&end contentsEnd:&contentEnd forRange:NSMakeRange(position, 0)];
+        if (style == NPBlockBody) {
+            NSRange line = NSMakeRange(position, contentEnd - position);
+            if (NPLiteralTaskLine([text.string substringWithRange:line])) return YES;
+        }
+        position = end;
+    }
+    return NO;
+}
+
 static void NPAppendDecodedCode(NSMutableAttributedString *result, NSString *code, NSString *info) {
     NSMutableDictionary<NSAttributedStringKey, id> *attributes = [NSMutableDictionary dictionary];
     attributes[NPBlockStyleAttribute] = @(NPBlockCode);
@@ -426,7 +451,7 @@ static NSMutableAttributedString *NPDecodeMarkdownRecordingSource(NSString *sour
         NSUInteger bodyStart = 0;
         NSString *listMarker = nil;
         NPBlockStyle style = NPBlockPrefix(line, &bodyStart, &listMarker);
-        if (!checkboxesEnabled && (style == NPBlockTaskUnchecked || style == NPBlockTaskChecked)) {
+        if (!checkboxesEnabled && NPIsTaskBlock(style)) {
             NSString *literal = [source substringWithRange:NSMakeRange(position, end - position)];
             [result appendAttributedString:[[NSAttributedString alloc] initWithString:literal]];
             listIndentUnit = 0;
@@ -588,7 +613,7 @@ static void NPAppendEncodedBlock(NSMutableString *result, NPBlockStyle style, NP
     numbers[level].next = 0;
     if (style == NPBlockBullet) {
         [result appendString:@"- "];
-    } else if (style == NPBlockTaskUnchecked || style == NPBlockTaskChecked) {
+    } else if (NPIsTaskBlock(style)) {
         [result appendString:style == NPBlockTaskChecked ? @"- [x] " : @"- [ ] "];
     } else if (style == NPBlockQuote) {
         [result appendString:@"> "];
@@ -639,7 +664,7 @@ static NSUInteger NPAppendEncodedCode(NSMutableString *result, NSAttributedStrin
 }
 
 static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
-                                                 BOOL preserveLiteralText, NSString *originalSource,
+                                                 NPMarkdownTextMode mode, NSString *originalSource,
                                                  NSDictionary<NSNumber *, NPMarkdownSourceSpan *> *spans) {
     NSMutableString *result = [NSMutableString string];
     NSString *source = text.string;
@@ -705,9 +730,12 @@ static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBloc
             continue;
         } else {
             NPAppendEncodedBlock(result, style, numbers, NPListLevelAt(text, position), NPListMarkerAt(text, position));
-            NSString *encoded = NPEncodeInline(text, lineRange, preserveLiteralText);
+            // With checkboxes off, the task prefix and its contents are visible Markdown source.
+            BOOL literal = mode == NPMarkdownLiteralText ||
+                           (mode == NPMarkdownLiteralTasks && style == NPBlockBody && NPLiteralTaskLine(line));
+            NSString *encoded = NPEncodeInline(text, lineRange, literal);
             NSUInteger prefixEnd = 0;
-            if (!preserveLiteralText && style == NPBlockBody && NPBlockPrefix(encoded, &prefixEnd, NULL) != NPBlockBody) {
+            if (!literal && style == NPBlockBody && NPBlockPrefix(encoded, &prefixEnd, NULL) != NPBlockBody) {
                 NSUInteger marker = NPSkipSpaces(encoded, 0);
                 // For numbered lists escape the punctuation, rather than the initial digit.
                 while (marker < prefixEnd && [encoded characterAtIndex:marker] >= '0' && [encoded characterAtIndex:marker] <= '9') marker++;
@@ -731,8 +759,8 @@ static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBloc
 }
 
 NSString *NPEncodeMarkdownWithOptions(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
-                                      BOOL preserveLiteralText) {
-    return NPEncodeMarkdownRestoringSpans(text, trailingBlock, trailingListLevel, preserveLiteralText, nil, nil);
+                                      NPMarkdownTextMode mode) {
+    return NPEncodeMarkdownRestoringSpans(text, trailingBlock, trailingListLevel, mode, nil, nil);
 }
 
 static NSArray<NSAttributedString *> *NPMarkdownParagraphs(NSAttributedString *document, NSMutableArray<NSNumber *> *starts) {
@@ -781,13 +809,13 @@ static NSDictionary<NSNumber *, NSNumber *> *NPMatchMarkdownParagraphs(NSAttribu
 }
 
 NSString *NPEncodeMarkdownPreservingSource(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
-                                            BOOL preserveLiteralText, NSString *originalSource) {
-    if (!originalSource.length) return NPEncodeMarkdownWithOptions(text, trailingBlock, trailingListLevel, preserveLiteralText);
+                                            NPMarkdownTextMode mode, NSString *originalSource) {
+    if (!originalSource.length) return NPEncodeMarkdownWithOptions(text, trailingBlock, trailingListLevel, mode);
     NSMutableArray<NPMarkdownSourceSpan *> *sourceSpans = [NSMutableArray array];
     NPBlockStyle originalTrailingBlock;
     NSUInteger originalTrailingLevel;
     NSAttributedString *original = NPDecodeMarkdownRecordingSource(originalSource, &originalTrailingBlock,
-                                                                   &originalTrailingLevel, YES, sourceSpans);
+                                                                   &originalTrailingLevel, mode != NPMarkdownLiteralTasks, sourceSpans);
     BOOL sameTrailing = originalTrailingBlock == trailingBlock && originalTrailingLevel == trailingListLevel;
     if (sameTrailing && [original isEqualToAttributedString:text]) return originalSource;
     NSDictionary<NSNumber *, NSNumber *> *matches = NPMatchMarkdownParagraphs(original, text);
@@ -812,11 +840,11 @@ NSString *NPEncodeMarkdownPreservingSource(NSAttributedString *text, NPBlockStyl
         }
         restored[newStart] = span;
     }
-    return NPEncodeMarkdownRestoringSpans(text, trailingBlock, trailingListLevel, preserveLiteralText, originalSource, restored);
+    return NPEncodeMarkdownRestoringSpans(text, trailingBlock, trailingListLevel, mode, originalSource, restored);
 }
 
 NSString *NPEncodeMarkdownWithListLevel(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel) {
-    return NPEncodeMarkdownWithOptions(text, trailingBlock, trailingListLevel, NO);
+    return NPEncodeMarkdownWithOptions(text, trailingBlock, trailingListLevel, NPMarkdownFormatted);
 }
 
 NSString *NPEncodeMarkdown(NSAttributedString *text, NPBlockStyle trailingBlock) {

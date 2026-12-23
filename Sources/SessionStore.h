@@ -1,4 +1,5 @@
 #import <Foundation/Foundation.h>
+#import "LiveMarkdown.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -20,7 +21,8 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 @property (nonatomic) BOOL dirty;
 @property (nonatomic) BOOL pinned;
 @property (nonatomic, readonly, getter=isPinnable) BOOL pinnable;
-@property (nonatomic) BOOL needsMarkdownImport;
+@property (nonatomic, readonly) BOOL usesMarkdownFileFormat;
+@property (nonatomic) NPMarkdownTextMode markdownMode;
 @property (nonatomic, copy, nullable) NSString *markdownSource;
 @property (nonatomic, copy, nullable) NSDictionary *formatting;
 @property (nonatomic) NSRange selection;
@@ -34,7 +36,7 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 - (nullable NSData *)encodedFileContentsForText:(NSString *)text
                                  normalizedText:(NSString * _Nullable * _Nullable)normalizedText;
 
-- (BOOL)useMarkdownRepresentation:(BOOL)enabled
+- (BOOL)useMarkdownRepresentation:(NPMarkdownTextMode)mode
               readOriginalSource:(NSString * _Nullable (^ _Nullable)(void))readOriginalSource;
 
 @end
