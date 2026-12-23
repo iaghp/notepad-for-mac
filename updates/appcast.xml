@@ -3,24 +3,24 @@
     <channel>
         <title>Notepad</title>
         <item>
-            <title>1.8.5</title>
-            <pubDate>Wed, 09 Dec 2026 20:37:26 -0500</pubDate>
-            <sparkle:version>24</sparkle:version>
-            <sparkle:shortVersionString>1.8.5</sparkle:shortVersionString>
+            <title>1.8.6</title>
+            <pubDate>Wed, 23 Dec 2026 13:07:04 -0500</pubDate>
+            <sparkle:version>25</sparkle:version>
+            <sparkle:shortVersionString>1.8.6</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
-            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.5
+            <description sparkle:format="markdown"><![CDATA[## What's new in 1.8.6
 
-Customize your keyboard shortcuts and open or close the sidebar with smoother motion.
+Thanks to first-time contributor H N Lakshmi Narasimha ([@hnln9063](https://github.com/hnln9063)) for fixing Save As and the `1)` shortcut, and for reporting the other three issues in this update.
 
-### Added
+### Fixed
 
-- **Shortcuts.** See keyboard commands in Settings, record a new key combination, and restore one shortcut or all defaults. Notepad flags key combinations that are already in use.
-
-### Changed
-
-- **Sidebar transitions.** The sidebar slides in and out, and the editor moves with it when you pin or unpin the sidebar. Hovering at the edge still lets you peek at your tabs. Reduce Motion keeps the transition immediate.
+- **Save As.** Notepad prevents you from overwriting a file open in another tab, even through a symbolic link. You can choose a different name or folder.
+- **Reopen Closed Tab.** If the file is already open, Notepad recovers unsaved edits in a separate untitled tab. Both drafts stay intact.
+- **Numbered list shortcut.** With **Markdown formatting** on, type `1)` followed by a space to start a list, just like `1.`.
+- **List numbering.** If a Markdown list starts at 10, it still starts at 10 after you edit the first item and save.
+- **Task markers.** When **Checkboxes** is off, Markdown files show `[x]` and `[ ]` so you can still see which tasks are done.
 ]]></description>
-            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.5-preview/Notepad-1.8.5.dmg" length="3422139" type="application/octet-stream" sparkle:edSignature="GakKyun4f4XXFjJd7euHZruYq8KJk0AmH9s/MDy8ZDQTojBKIqP38w1w3zxFlreEZ+WDqt1oXlLwT7Fo8DzVAA=="/>
+            <enclosure url="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.6-preview/Notepad-1.8.6.dmg" length="3423804" type="application/octet-stream" sparkle:edSignature="g0k3bHLibRzC4oXuxIdpfBkjQ9/0qvxqKq/PeDRDuPmjOAy0jOp3kDWxWKVy7nXTzhf8sndEmctsecAWCpItBg=="/>
         </item>
     </channel>
 </rss>
