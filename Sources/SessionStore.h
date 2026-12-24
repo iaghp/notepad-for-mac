@@ -32,6 +32,8 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 - (NPFileReadResult)readFileFromURL:(NSURL *)url error:(NSError * _Nullable * _Nullable)error;
 - (BOOL)refreshFileIfNeeded;
 - (nullable NSString *)textFromFileSnapshot;
+// Returns nil for a draft, or when no file remains at the saved path.
+- (nullable NSURL *)existingFileURL;
 - (void)adoptFileTextFormatIfNeededFromContents:(NSData *)contents;
 - (nullable NSData *)encodedFileContentsForText:(NSString *)text
                                  normalizedText:(NSString * _Nullable * _Nullable)normalizedText;

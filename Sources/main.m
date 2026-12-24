@@ -460,6 +460,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [file addItem:NSMenuItem.separatorItem];
     [file addItem:ShortcutMenuItem(@"save", @"Save", @selector(saveFile:), self)];
     [file addItem:ShortcutMenuItem(@"save-as", @"Save As…", @selector(saveFileAs:), self)];
+    [file addItem:ShortcutMenuItem(@"reveal-in-finder", @"Reveal in Finder", @selector(revealInFinder:), self)];
     [file addItem:NSMenuItem.separatorItem];
     [file addItem:ShortcutMenuItem(@"close-tab", @"Close Tab", @selector(closeTab:), self)];
     [file addItem:ShortcutMenuItem(@"reopen-tab", @"Reopen Closed Tab", @selector(reopenTab:), self)];
@@ -2186,6 +2187,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         return self.session.notes.count + [self utilityTabs].count > 1;
     }
     if (item.action == @selector(saveFile:) || item.action == @selector(saveFileAs:)) return self.visibleNote != nil;
+    if (item.action == @selector(revealInFinder:)) return [self.visibleNote existingFileURL] != nil;
     if (item.action == @selector(formatInline:)) return self.markdownEnabled && [self activeEditor].selectedRange.length > 0;
     if (item.action == @selector(formatBlock:)) return self.markdownEnabled && [self activeEditor] != nil;
     if (item.action == @selector(toggleTask:)) return self.checkboxesEnabled && [[self activeEditor] hasTaskAtSelection];
@@ -2408,6 +2410,21 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [alert addButtonWithTitle:@"Cancel"];
         if ([alert runModal] != NSAlertFirstButtonReturn) return;
     }
+}
+
+- (void)revealInFinder:(id)sender {
+    NPNote *note = self.visibleNote;
+    if (!note.filePath) return;
+    NSURL *url = [note existingFileURL];
+    if (!url) {
+        // The file can be moved or deleted after the open menu enabled this command.
+        NSError *error = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFileNoSuchFileError
+                                         userInfo:@{NSFilePathErrorKey: note.filePath}];
+        [self showError:error title:[NSString stringWithFormat:@"Couldn’t reveal “%@” in Finder.",
+                                     note.filePath.lastPathComponent]];
+        return;
+    }
+    [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[url]];
 }
 
 - (void)writeNote:(NPNote *)note toURL:(NSURL *)url {
