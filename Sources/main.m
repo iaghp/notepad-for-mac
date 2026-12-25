@@ -10,6 +10,7 @@
 #import "NotepadShortcuts.h"
 #import "KanbanBoard.h"
 #import "KanbanView.h"
+#import "LineNumberView.h"
 #import "SessionStore.h"
 #import "SuggestedFilename.h"
 #import "TabStrip.h"
@@ -292,6 +293,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic, strong) id noteSearchClickMonitor;
 @property (nonatomic) BOOL spellCheckingEnabled;
 @property (nonatomic) BOOL clickablePastedURLs;
+@property (nonatomic) BOOL showsLineNumbers;
 @property (nonatomic) BOOL suggestsFilenames;
 @property (nonatomic) BOOL showsTextCount;
 @property (nonatomic, strong) NSTextField *textCountLabel;
@@ -680,6 +682,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.searchAcrossNotes = [defaults boolForKey:NPSearchAcrossNotesDefaultsKey];
     self.spellCheckingEnabled = [defaults boolForKey:NPSpellCheckDefaultsKey];
     self.clickablePastedURLs = [defaults boolForKey:NPClickablePastedURLsDefaultsKey];
+    self.showsLineNumbers = [defaults boolForKey:NPLineNumbersDefaultsKey];
     self.showsTextCount = [defaults boolForKey:NPTextCountDefaultsKey];
     self.kanbanEnabled = [defaults boolForKey:NPKanbanEnabledDefaultsKey];
 }
@@ -720,6 +723,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     for (NSScrollView *scroll in self.editors.allValues) {
         NPLiveEditor *editor = (NPLiveEditor *)scroll.documentView;
         [self configureEditorFeatures:editor];
+        [self applyLineNumbersToEditor:scroll];
     }
     [self updateFormattingMenus];
     self.kanbanMenuItem.hidden = !self.kanbanEnabled;
@@ -767,6 +771,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     scroll.drawsBackground = !translucent;
     editor.backgroundColor = background;
     editor.drawsBackground = !translucent;
+    scroll.verticalRulerView.needsDisplay = YES;
 }
 
 - (void)applyTheme {
@@ -793,6 +798,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSString *fontName = NPPreferredEditorFontName(NSUserDefaults.standardUserDefaults);
     for (NSScrollView *scroll in self.editors.allValues) {
         [(NPLiveEditor *)scroll.documentView configureTextSize:self.editorTextSize fontName:fontName];
+        if (self.showsLineNumbers) [(NPLineNumberView *)scroll.verticalRulerView refresh];
     }
 }
 
@@ -1579,6 +1585,17 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [alert beginSheetModalForWindow:self.window completionHandler:nil];
 }
 
+- (void)applyLineNumbersToEditor:(NSScrollView *)scroll {
+    if (scroll.rulersVisible == self.showsLineNumbers) return;
+    if (self.showsLineNumbers) {
+        scroll.verticalRulerView = [[NPLineNumberView alloc] initWithScrollView:scroll orientation:NSVerticalRuler];
+    }
+    scroll.hasVerticalRuler = self.showsLineNumbers;
+    scroll.rulersVisible = self.showsLineNumbers;
+    if (!self.showsLineNumbers) scroll.verticalRulerView = nil;
+    [self applyWrappingToEditor:scroll];
+}
+
 - (void)applyWrappingToEditor:(NSScrollView *)scroll {
     NSTextView *text = (NSTextView *)scroll.documentView;
     BOOL wrap = self.session.wrapsLines;
@@ -1686,6 +1703,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     scroll.documentView = text;
     [self applyEditorBackgroundToScrollView:scroll];
     [self applyWrappingToEditor:scroll];
+    [self applyLineNumbersToEditor:scroll];
     [text setSelectedRange:note.selection];
     [text refreshTypingAttributes];
     [text scrollRangeToVisible:note.selection];

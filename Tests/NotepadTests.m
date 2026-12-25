@@ -11,6 +11,7 @@
 #import "NoteSearchResults.h"
 #import "NotepadChrome-Swift.h"
 #import "NotepadSettings.h"
+#import "LineNumberView.h"
 #import "NotepadShortcuts.h"
 #import "ReleaseNotes.h"
 #import "SessionStore.h"
@@ -1262,6 +1263,109 @@ static void TestMarkdownFileTaskMarkers(void) {
     puts("PASS Markdown file task markers");
 }
 
+static void TestLineStarts(void) {
+    Expect([NPLineStarts(@"") isEqualToArray:@[@0]], @"A blank note has one line.");
+    Expect([NPLineStarts(@"One") isEqualToArray:@[@0]], @"Text without a line break is one line.");
+    Expect([NPLineStarts(@"One\n") isEqualToArray:(@[@0, @4])], @"A trailing newline starts an empty line.");
+    Expect([NPLineStarts(@"\n\n\n") isEqualToArray:(@[@0, @1, @2, @3])], @"Blank lines are counted.");
+    Expect([NPLineStarts(@"One\r\nTwo\r\n") isEqualToArray:(@[@0, @5, @10])], @"A Windows line ending counts once.");
+    Expect([NPLineStarts(@"A\rB\n\rC\u2029D") isEqualToArray:(@[@0, @2, @4, @5, @7])], @"Mixed line endings are counted.");
+    NSString *large = [@"" stringByPaddingToLength:300000 withString:@"ab\n" startingAtIndex:0];
+    Expect(NPLineStarts(large).count == 100001, @"A large note is counted in full.");
+    puts("PASS line starts");
+}
+
+static NSDictionary<NSNumber *, NSNumber *> *LineBaselines(NPLineNumberView *numbers, NSRect rect) {
+    NSMutableDictionary *baselines = [NSMutableDictionary dictionary];
+    [numbers enumerateLinesInRect:rect usingBlock:^(NSUInteger number, CGFloat baseline) {
+        Expect(!baselines[@(number)], @"A line is numbered once.");
+        baselines[@(number)] = @(baseline);
+    }];
+    return baselines;
+}
+
+static NSDictionary<NSNumber *, NSNumber *> *AllLineBaselines(NPLineNumberView *numbers, NSTextView *editor) {
+    [editor.layoutManager ensureLayoutForTextContainer:editor.textContainer];
+    return LineBaselines(numbers, NSMakeRect(0, 0, 100, 1000000));
+}
+
+static CGFloat BaselineAt(NSTextView *editor, NSUInteger position) {
+    NSLayoutManager *layout = editor.layoutManager;
+    NSUInteger glyph = [layout glyphIndexForCharacterAtIndex:position];
+    return editor.textContainerOrigin.y + NSMinY([layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:NULL]) +
+        [layout locationForGlyphAtIndex:glyph].y;
+}
+
+static void TestLineNumbers(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 320, 240) styleMask:NSWindowStyleMaskTitled
+                                                     backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:window.contentView.bounds];
+    NPLiveEditor *editor = [[NPLiveEditor alloc] initWithFrame:scroll.bounds];
+    (void)editor.layoutManager;
+    editor.verticallyResizable = YES;
+    editor.maxSize = NSMakeSize(CGFLOAT_MAX, CGFLOAT_MAX);
+    editor.autoresizingMask = NSViewWidthSizable;
+    editor.textContainerInset = NSMakeSize(17, 14);
+    [editor configureTextSize:14 fontName:nil];
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:NO sortCompletedTasks:NO];
+    scroll.documentView = editor;
+    NPLineNumberView *numbers = [[NPLineNumberView alloc] initWithScrollView:scroll orientation:NSVerticalRuler];
+    scroll.verticalRulerView = numbers;
+    scroll.hasVerticalRuler = YES;
+    scroll.rulersVisible = YES;
+    [window.contentView addSubview:scroll];
+    [window.contentView layoutSubtreeIfNeeded];
+
+    NSDictionary *baselines = AllLineBaselines(numbers, editor);
+    Expect(baselines.count == 1 && [baselines[@1] doubleValue] > 14, @"A blank note shows line 1.");
+    [editor insertText:@"x" replacementRange:NSMakeRange(0, 0)];
+    Expect(fabs([baselines[@1] doubleValue] - BaselineAt(editor, 0)) < 1, @"Line 1 stays put when typing starts.");
+
+    NSString *wrapped = [@"" stringByPaddingToLength:300 withString:@"wrapping words " startingAtIndex:0];
+    NSString *source = [NSString stringWithFormat:@"# Heading\n\n%@\nLast\n", wrapped];
+    NPBlockStyle trailing;
+    [editor loadDocument:NPDecodeMarkdown(source, &trailing) trailingBlock:trailing listLevel:0];
+    [window.contentView layoutSubtreeIfNeeded];
+    baselines = AllLineBaselines(numbers, editor);
+    NSArray<NSNumber *> *starts = NPLineStarts(editor.string);
+    Expect(starts.count == 5 && baselines.count == 5,
+           [NSString stringWithFormat:@"Headings, blank lines, wrapped lines, and the last empty line are numbered. Got %@.", baselines]);
+    for (NSUInteger line = 1; line < starts.count; line++) {
+        Expect(fabs([baselines[@(line)] doubleValue] - BaselineAt(editor, starts[line - 1].unsignedIntegerValue)) < 0.01,
+               @"A number sits on the baseline of its line.");
+    }
+    CGFloat lineHeight = [editor.layoutManager defaultLineHeightForFont:editor.typingAttributes[NSFontAttributeName]];
+    Expect([baselines[@4] doubleValue] - [baselines[@3] doubleValue] > lineHeight * 3, @"A wrapped line has one number.");
+    Expect(fabs([baselines[@5] doubleValue] - [baselines[@4] doubleValue] - lineHeight) < 1.5,
+           @"The empty last line follows the line above it.");
+
+    CGFloat width = numbers.ruleThickness;
+    NSString *large = [@"" stringByPaddingToLength:30000 withString:@"ab\n" startingAtIndex:0];
+    [editor loadDocument:[[NSAttributedString alloc] initWithString:large] trailingBlock:NPBlockBody listLevel:0];
+    [window.contentView layoutSubtreeIfNeeded];
+    Expect(numbers.ruleThickness > width && fabs(NSWidth(scroll.contentView.frame) + numbers.ruleThickness - 320) < 20,
+           [NSString stringWithFormat:@"The gutter makes room for longer numbers and the text moves with it. Got %.1f, then %.1f beside %.1f.",
+            width, numbers.ruleThickness, NSWidth(scroll.contentView.frame)]);
+    NSRect rect = NSMakeRect(0, BaselineAt(editor, 15000) - 2, 100, 100);
+    baselines = LineBaselines(numbers, rect);
+    Expect(baselines[@5001] && baselines.count < 12, @"Scrolling numbers only the visible lines.");
+    Expect(LineBaselines(numbers, NSOffsetRect(rect, 5000, 0)).count == baselines.count,
+           @"Scrolling sideways keeps the numbers.");
+    Expect(AllLineBaselines(numbers, editor).count == 10001, @"Every line of a large note has a number.");
+
+    CGFloat before = numbers.ruleThickness;
+    [editor configureTextSize:28 fontName:nil];
+    [window.contentView layoutSubtreeIfNeeded];
+    Expect(numbers.ruleThickness > before, @"The gutter grows with the text.");
+    [editor insertText:@"" replacementRange:NSMakeRange(0, editor.string.length)];
+    [window.contentView layoutSubtreeIfNeeded];
+    baselines = AllLineBaselines(numbers, editor);
+    Expect(baselines.count == 1 && baselines[@1] && editor.string.length == 0, @"Deleting everything leaves line 1.");
+    [window close];
+    puts("PASS line numbers");
+}
+
 static void TestTextCount(void) {
     NPTextCount empty = NPCountText(@"");
     Expect(empty.words == 0 && empty.characters == 0, @"An empty note has no words or characters.");
@@ -1334,6 +1438,7 @@ static void TestSettingsDefaults(void) {
            [[defaults objectForKey:NPDuplicateTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPSearchAcrossNotesDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPClickablePastedURLsDefaultsKey] isEqual:@NO] &&
+           [[defaults objectForKey:NPLineNumbersDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPTextCountDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPKanbanEnabledDefaultsKey] isEqual:@NO],
            @"Feature settings default to off.");
@@ -4493,6 +4598,8 @@ int main(void) {
         [window makeFirstResponder:editor];
 
         TestSettingsDefaults();
+        TestLineStarts();
+        TestLineNumbers();
         TestTextCount();
         TestSuggestedFilename();
         TestFeatureOverview();
