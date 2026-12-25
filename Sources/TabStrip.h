@@ -17,6 +17,8 @@ BOOL NPTabRevealContainsPoint(NSPoint point, NSRect windowBounds, NSRect revealR
 @property (nonatomic) CGFloat leadingReservedWidth;
 @property (nonatomic) CGFloat trailingReservedWidth;
 @property (nonatomic, copy) void (^selectTab)(NSView *tab);
+// Returns the saved file's path, or nil for drafts and utility tabs.
+@property (nonatomic, copy) NSString *(^filePathForTab)(NSView *tab);
 // Insertion indexes count unpinned note tabs only.
 @property (nonatomic, copy) BOOL (^reorderTab)(NSView *tab, NSUInteger insertionIndex);
 @property (nonatomic, copy) void (^tabDragAppearance)(NSView *tab, BOOL carried, BOOL rowCarrying);

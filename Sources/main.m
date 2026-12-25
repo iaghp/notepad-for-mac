@@ -826,6 +826,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     strip.selectTab = ^(NSView *view) {
         [app tabClicked:((NPTab *)view).selectButton];
     };
+    strip.filePathForTab = ^NSString *(NSView *view) {
+        return [app noteForTabButton:((NPTab *)view).selectButton].filePath;
+    };
     strip.reorderTab = ^BOOL(NSView *tab, NSUInteger insertionIndex) {
         return [app moveNoteTab:(NPTab *)tab toInsertionIndex:insertionIndex];
     };
