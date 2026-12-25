@@ -73,6 +73,7 @@ Document where to find the setting and what changes when it is enabled.
 | `Sources/LiveFormatting.*` | Semantic formatting attributes and draft snapshots |
 | `Sources/LiveMarkdown.*` | Supported Markdown import, export, and inline matching |
 | `Sources/TaskListEditing.*` | Checkbox list toggling, sorting, and selection mapping |
+| `Sources/TextCount.*` | Word and character counts |
 | `Sources/EditorTypography.*` | Font choices, style variants, and text-size limits |
 | `Sources/SessionStore.*` | Tab models, saved drafts, and session persistence |
 | `Tests/NotepadTests.m` | Native regression tests |
