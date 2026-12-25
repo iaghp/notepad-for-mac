@@ -1357,7 +1357,7 @@ static void TestNoteExport(void) {
            [[listSource dataUsingEncoding:NSUTF8StringEncoding] writeToURL:list atomically:YES] &&
            [[@"Old" dataUsingEncoding:NSUTF8StringEncoding] writeToURL:unopened atomically:YES], @"Create note files.");
     Expect([[@"Keep me" dataUsingEncoding:NSUTF8StringEncoding]
-            writeToURL:[folder URLByAppendingPathComponent:@"groceries.txt"] atomically:YES], @"Create a file in the way.");
+            writeToURL:[folder URLByAppendingPathComponent:@"Groceries.txt"] atomically:YES], @"Create a file in the way.");
 
     NPNote *edited = [NPNote new], *checklist = [NPNote new], *deferred = [NPNote new];
     Expect([edited readFileFromURL:file error:NULL] == NPFileReadUpdated &&
@@ -1386,7 +1386,7 @@ static void TestNoteExport(void) {
     NSArray *names = @[@"Groceries 2.txt", @"plan.txt", @"list.md", @"log.txt", @"Groceries 3.txt", @"Trip.md"];
     Expect([ExportedNames(result) isEqualToArray:names] && !result.skippedNotes.count,
            [NSString stringWithFormat:@"Every open note gets its own file. Got %@.", ExportedNames(result)]);
-    Expect([ExportedText(folder, @"groceries.txt") isEqualToString:@"Keep me"], @"A file already in the folder is left alone.");
+    Expect([ExportedText(folder, @"Groceries.txt") isEqualToString:@"Keep me"], @"A file already in the folder is left alone.");
     Expect([ExportedText(folder, @"Groceries 2.txt") isEqualToString:@"Groceries\nApples"] &&
            [ExportedText(folder, @"Groceries 3.txt") isEqualToString:@"Groceries\nPears"], @"Matching titles keep their own text.");
     Expect([[NSData dataWithContentsOfURL:[folder URLByAppendingPathComponent:@"plan.txt"]]
@@ -1415,13 +1415,19 @@ static void TestNoteExportFilenames(void) {
     NSFileManager *manager = NSFileManager.defaultManager;
     NSURL *folder = ExportTestFolder(), *source = ExportTestFolder();
     NSArray *drafts = @[DraftWithText(@""), DraftWithText(@" \n"), DraftWithText(@"../../etc: x"), DraftWithText(@"todo.txt"),
-                        DraftWithText(@"TODO"), DraftWithText(@"Caf\u00e9"), DraftWithText(@"Cafe\u0301")];
+                        DraftWithText(@"todo"), DraftWithText(@"Caf\u00e9"), DraftWithText(@"Cafe\u0301")];
     NSArray *names = ExportedNames(NPExportNotes(drafts, folder, NPMarkdownFormatted));
     Expect([[names subarrayWithRange:NSMakeRange(0, 5)]
-            isEqualToArray:@[@"Untitled.txt", @"Untitled 2.txt", @"-..-etc-x.txt", @"todo.txt", @"TODO 2.txt"]] &&
+            isEqualToArray:@[@"Untitled.txt", @"Untitled 2.txt", @"-..-etc-x.txt", @"todo.txt", @"todo 2.txt"]] &&
            [names[6] hasSuffix:@" 2.txt"], [NSString stringWithFormat:@"Blank, unsafe, and matching titles are handled. Got %@.", names]);
     Expect([manager contentsOfDirectoryAtURL:folder includingPropertiesForKeys:nil options:0 error:NULL].count == drafts.count,
            @"Every draft is written inside the folder.");
+
+    BOOL caseSensitive = ![manager fileExistsAtPath:[folder URLByAppendingPathComponent:@"TODO.txt"].path];
+    NPNoteExport *variant = NPExportNotes(@[DraftWithText(@"TODO")], folder, NPMarkdownFormatted);
+    Expect([variant.exportedFiles.firstObject.lastPathComponent isEqualToString:caseSensitive ? @"TODO.txt" : @"TODO 3.txt"] &&
+           [ExportedText(folder, @"todo.txt") isEqualToString:@"todo.txt"],
+           @"Case variants follow the destination volume's naming rules without overwriting a note.");
 
     NSURL *link = [folder URLByAppendingPathComponent:@"Linked.txt"];
     NSURL *target = [source URLByAppendingPathComponent:@"target.txt"];
@@ -1448,9 +1454,35 @@ static void TestNoteExportFilenames(void) {
     NPExportNotes(@[note], folder, NPMarkdownFormatted);
     Expect([ExportedText(folder, @"styled.v2.md") isEqualToString:@"**Bold**"],
            @"Formatting added to a plain-text file is kept in a Markdown copy.");
+    NSString *longName = [stem stringByAppendingString:@"xxxx"];
+    note.filePath = [source URLByAppendingPathComponent:longName].path;
+    NPNoteExport *formatted = NPExportNotes(@[note], folder, NPMarkdownFormatted);
+    Expect(formatted.exportedFiles.count == 1 &&
+           [formatted.exportedFiles.firstObject.lastPathComponent isEqualToString:
+               [[longName substringToIndex:252] stringByAppendingString:@".md"]] &&
+           [ExportedText(folder, formatted.exportedFiles.firstObject.lastPathComponent) isEqualToString:@"**Bold**"],
+           @"Make room for the Markdown extension even on the first copy.");
     [manager removeItemAtURL:folder error:NULL];
     [manager removeItemAtURL:source error:NULL];
     puts("PASS note export filenames");
+}
+
+static void TestExportMissingOriginal(void) {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *folder = ExportTestFolder();
+    NSURL *original = [folder URLByAppendingPathComponent:@"Plan.txt"];
+    NPNote *restored = [NPNote new];
+    Expect([@"Original" writeToURL:original atomically:YES encoding:NSUTF8StringEncoding error:NULL] &&
+           [restored readFileFromURL:original error:NULL] == NPFileReadUpdated &&
+           [manager removeItemAtURL:original error:NULL], @"Remove a file after the session has read it.");
+    restored.needsFileRefresh = YES;
+    NPNoteExport *result = NPExportNotes(@[DraftWithText(@"Plan\nDraft"), restored], folder, NPMarkdownFormatted);
+    Expect(![manager fileExistsAtPath:original.path] && !result.skippedNotes.count &&
+           [ExportedText(folder, @"Plan 2.txt") isEqualToString:@"Plan\nDraft"] &&
+           [ExportedText(folder, @"Plan 3.txt") isEqualToString:@"Original"],
+           [NSString stringWithFormat:@"Reserve the missing original and keep both tabs' contents. Got %@ and %@.",
+                                      ExportedNames(result), ExportedText(folder, @"Plan 2.txt")]);
+    [manager removeItemAtURL:folder error:NULL];
 }
 
 static void TestNoteExportFailures(void) {
@@ -4666,6 +4698,7 @@ int main(void) {
         TestSuggestedFilename();
         TestNoteExport();
         TestNoteExportFilenames();
+        TestExportMissingOriginal();
         TestNoteExportFailures();
         TestFeatureOverview();
         TestNoteSearch();

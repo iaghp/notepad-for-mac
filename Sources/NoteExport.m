@@ -1,5 +1,8 @@
 #import "NoteExport.h"
 #import "SuggestedFilename.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 static const NSUInteger NPFilenameByteLimit = 255;
 
@@ -52,42 +55,72 @@ static NSString *ExportFilename(NPNote *note) {
 }
 
 static NSString *NumberedFilename(NSString *filename, NSUInteger number) {
-    if (number == 1) return filename;
+    if (number == 1 && [filename lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= NPFilenameByteLimit) return filename;
     NSString *stem = filename.stringByDeletingPathExtension;
-    NSString *ending = [NSString stringWithFormat:@" %lu", (unsigned long)number];
+    NSString *suffix = number == 1 ? @"" : [NSString stringWithFormat:@" %lu", (unsigned long)number];
+    NSString *ending = suffix;
     if (filename.pathExtension.length) ending = [ending stringByAppendingFormat:@".%@", filename.pathExtension];
     NSUInteger endingLength = [ending lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    if (endingLength >= NPFilenameByteLimit) {
+        // An unusually long extension can itself leave no room for the suffix.
+        stem = filename;
+        ending = suffix;
+        endingLength = [ending lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    }
     while (stem.length && [stem lengthOfBytesUsingEncoding:NSUTF8StringEncoding] + endingLength > NPFilenameByteLimit) {
         stem = [stem substringToIndex:[stem rangeOfComposedCharacterSequenceAtIndex:stem.length - 1].location];
     }
     return [stem stringByAppendingString:ending];
 }
 
-static NSURL *WriteCopy(NSData *data, NSURL *folder, NSString *filename, NSError **error) {
+static NSSet<NSString *> *ReservedNames(NSArray<NPNote *> *notes, NSURL *folder) {
+    // A restored tab may still point at a missing file. Recreating that path
+    // would make a later refresh replace the tab's contents with another note.
+    NSMutableSet *names = [NSMutableSet set];
+    NSString *destination = folder.path.stringByResolvingSymlinksInPath;
+    for (NPNote *note in notes) {
+        if (!note.filePath.length) continue;
+        NSString *parent = note.filePath.stringByDeletingLastPathComponent.stringByResolvingSymlinksInPath;
+        if ([parent caseInsensitiveCompare:destination] == NSOrderedSame) {
+            [names addObject:note.filePath.lastPathComponent.precomposedStringWithCanonicalMapping.lowercaseString];
+        }
+    }
+    return names;
+}
+
+static NSURL *WriteCopy(NSData *data, NSURL *folder, NSString *filename, NSSet<NSString *> *reserved, NSError **error) {
     for (NSUInteger number = 1; ; number++) {
-        NSURL *url = [folder URLByAppendingPathComponent:NumberedFilename(filename, number) isDirectory:NO];
-        if ([url checkResourceIsReachableAndReturnError:NULL]) continue;
-        NSError *writeError = nil;
-        if ([data writeToURL:url options:NSDataWritingWithoutOverwriting error:&writeError]) return url;
-        if (![writeError.domain isEqualToString:NSCocoaErrorDomain] || writeError.code != NSFileWriteFileExistsError) {
-            // A full disk can leave an empty file behind.
-            [NSFileManager.defaultManager removeItemAtURL:url error:NULL];
-            *error = writeError;
+        NSString *name = NumberedFilename(filename, number);
+        if ([reserved containsObject:name.precomposedStringWithCanonicalMapping.lowercaseString]) continue;
+        NSURL *url = [folder URLByAppendingPathComponent:name isDirectory:NO];
+        // Create exclusively so a failed open never removes someone else's file.
+        int fd = open(url.fileSystemRepresentation, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+        if (fd < 0) {
+            int code = errno;
+            if (code == EEXIST) continue;
+            *error = [NSError errorWithDomain:NSPOSIXErrorDomain code:code userInfo:@{NSURLErrorKey: url}];
             return nil;
         }
+        NSFileHandle *file = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
+        BOOL written = [file writeData:data error:error];
+        BOOL closed = [file closeAndReturnError:written ? error : NULL];
+        if (written && closed) return url;
+        unlink(url.fileSystemRepresentation);
+        return nil;
     }
 }
 
 NPNoteExport *NPExportNotes(NSArray<NPNote *> *notes, NSURL *folder, NPMarkdownTextMode preferredMode) {
     NSMutableArray<NSURL *> *exported = [NSMutableArray array];
     NSMutableArray<NSString *> *skipped = [NSMutableArray array];
+    NSSet *reserved = ReservedNames(notes, folder);
     for (NPNote *openNote in notes) {
         NPNote *note = CurrentNote(openNote);
         NSString *filename = ExportFilename(note);
         NSError *error = nil;
         NSData *data = [note fileContentsForURL:[folder URLByAppendingPathComponent:filename isDirectory:NO]
                                   preferredMode:preferredMode savedText:NULL error:&error];
-        NSURL *url = data ? WriteCopy(data, folder, filename, &error) : nil;
+        NSURL *url = data ? WriteCopy(data, folder, filename, reserved, &error) : nil;
         if (url) [exported addObject:url];
         else [skipped addObject:[NSString stringWithFormat:@"%@: %@", filename, error.localizedDescription]];
     }
