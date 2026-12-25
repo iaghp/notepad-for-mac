@@ -1293,6 +1293,7 @@ static void TestSettingsDefaults(void) {
            [[defaults objectForKey:NPReorderChecklistItemsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPShowTabsInSidebarDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPPinTabsDefaultsKey] isEqual:@NO] &&
+           [[defaults objectForKey:NPDuplicateTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPSearchAcrossNotesDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPClickablePastedURLsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPTextCountDefaultsKey] isEqual:@NO] &&
@@ -1872,6 +1873,68 @@ static void TestReopenFileAlreadyOpen(void) {
            !open.needsFileRefresh, @"With no conflict, the edited file reopens normally.");
     [manager removeItemAtURL:root error:NULL];
     puts("PASS reopen file already open");
+}
+
+static void TestDuplicateNote(void) {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *root = [manager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    NSURL *file = [root URLByAppendingPathComponent:@"list.md"];
+    NSURL *sessionURL = [root URLByAppendingPathComponent:@"session.json"];
+    NSData *contents = [@"- [ ] Milk\n- [x] Bread" dataUsingEncoding:NSUTF8StringEncoding];
+    Expect([manager createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:NULL] &&
+           [contents writeToURL:file atomically:YES], @"Create a checklist file.");
+
+    NPSession *session = [NPSession new];
+    NPNote *original = [NPNote new];
+    Expect([original readFileFromURL:file error:NULL] == NPFileReadUpdated &&
+           [original useMarkdownRepresentation:NPMarkdownFormatted readOriginalSource:nil], @"Open it with formatting on.");
+    NSMutableAttributedString *edited = NPTextWithFormatting(original.text, original.formatting, NULL);
+    [edited replaceCharactersInRange:[edited.string rangeOfString:@"Milk"] withString:@"Oat milk"];
+    original.text = edited.string;
+    original.formatting = NPFormattingSnapshot(edited, NPBlockBody);
+    original.dirty = YES;
+    original.pinned = YES;
+    original.selection = NSMakeRange(2, 3);
+    [session.notes addObject:original];
+
+    NPNote *duplicate = [session duplicateNote:original];
+    Expect(session.notes.count == 2 && session.notes.lastObject == duplicate &&
+           ![duplicate.identifier isEqualToString:original.identifier], @"The copy is a separate tab.");
+    Expect([duplicate.text isEqualToString:original.text] && [duplicate.formatting isEqual:original.formatting] &&
+           NSEqualRanges(duplicate.selection, original.selection),
+           @"The copy includes unsaved edits, checkbox states and the cursor.");
+    Expect(!duplicate.filePath && !duplicate.fileModificationDate && !duplicate.fileContentDigest &&
+           !duplicate.pinned && duplicate.dirty, @"The copy is an unpinned draft with no file.");
+    Expect(![session saveDestinationForNote:duplicate proposedURL:file],
+           @"The copy can’t be saved over the original while it is open.");
+
+    NSMutableAttributedString *checked = NPTextWithFormatting(duplicate.text, duplicate.formatting, NULL);
+    [checked addAttribute:NPBlockStyleAttribute value:@(NPBlockTaskChecked)
+                    range:[checked.string paragraphRangeForRange:NSMakeRange(0, 0)]];
+    duplicate.formatting = NPFormattingSnapshot(checked, NPBlockBody);
+    Expect(![duplicate.formatting isEqual:original.formatting], @"Checking an item in the copy leaves the original unchecked.");
+
+    session.selectedID = duplicate.identifier;
+    Expect([session writeToURL:sessionURL error:NULL], @"Save both tabs.");
+    NPSession *restored = [NPSession loadFromURL:sessionURL error:NULL];
+    NPNote *restoredCopy = restored.notes.lastObject;
+    Expect(restored.notes.count == 2 && [restored.selectedID isEqualToString:duplicate.identifier] &&
+           [restoredCopy.formatting isEqual:duplicate.formatting] && !restoredCopy.filePath && !restoredCopy.pinned &&
+           [restored.notes.firstObject.formatting isEqual:original.formatting] &&
+           [restored.notes.firstObject.filePath isEqualToString:file.path] && restored.notes.firstObject.pinned &&
+           [[NSData dataWithContentsOfURL:file] isEqual:contents],
+           @"Both tabs stay independent after relaunch, and the file is unchanged.");
+    [manager removeItemAtURL:root error:NULL];
+
+    NPNote *emptied = [NPNote new];
+    emptied.dirty = YES;
+    NPSession *blank = [NPSession new];
+    [blank.notes addObject:emptied];
+    NPNote *emptyCopy = [blank duplicateNote:emptied];
+    NPNote *spare = [blank noteForNewTab];
+    Expect(spare != emptyCopy && [blank noteForNewTab] == spare && blank.notes.count == 3,
+           @"A copy of an emptied draft isn’t reused as the blank tab.");
+    puts("PASS duplicate note");
 }
 
 static void TestSavedFileConflicts(void) {
@@ -4448,6 +4511,7 @@ int main(void) {
         TestSessionRoundTrip();
         TestClosedDraftRetention();
         TestReopenFileAlreadyOpen();
+        TestDuplicateNote();
         TestSavedFileConflicts();
         TestSaveAsOpenNote();
         TestExistingFileURL();

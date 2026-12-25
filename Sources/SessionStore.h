@@ -52,6 +52,8 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 @property (nonatomic) BOOL wrapsLines;
 
 - (NPNote *)noteForNewTab;
+// Adds an unsaved draft with the same content. The copy has no file or pin.
+- (NPNote *)duplicateNote:(NPNote *)note;
 // Resolve the chosen path, returning nil if another open tab already owns it.
 - (nullable NSURL *)saveDestinationForNote:(NPNote *)note proposedURL:(NSURL *)url;
 - (void)recordClosedNote:(NPNote *)note;

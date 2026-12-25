@@ -18,6 +18,7 @@ NSString *const NPAutoHideTabsDefaultsKey = @"NotepadAutoHideTabs";
 NSString *const NPShowTabsInSidebarDefaultsKey = @"NotepadShowTabsInSidebar";
 NSString *const NPDragToReorderTabsDefaultsKey = @"NotepadDragToReorderTabs";
 NSString *const NPPinTabsDefaultsKey = @"NotepadPinTabs";
+NSString *const NPDuplicateTabsDefaultsKey = @"NotepadDuplicateTabs";
 NSString *const NPSearchAcrossNotesDefaultsKey = @"NotepadSearchAcrossNotes";
 NSString *const NPSpellCheckDefaultsKey = @"NotepadSpellCheck";
 NSString *const NPClickablePastedURLsDefaultsKey = @"NotepadClickablePastedURLs";
@@ -87,6 +88,7 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
         NPShowTabsInSidebarDefaultsKey: @NO,
         NPDragToReorderTabsDefaultsKey: @YES,
         NPPinTabsDefaultsKey: @NO,
+        NPDuplicateTabsDefaultsKey: @NO,
         NPSearchAcrossNotesDefaultsKey: @NO,
         NPSpellCheckDefaultsKey: @NO,
         NPClickablePastedURLsDefaultsKey: @NO,
@@ -1439,12 +1441,13 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *autoHideTabs = [self switchWithKey:NPAutoHideTabsDefaultsKey];
     NPSettingsToggle *reorderTabs = [self switchWithKey:NPDragToReorderTabsDefaultsKey];
     NPSettingsToggle *pinTabs = [self switchWithKey:NPPinTabsDefaultsKey];
+    NPSettingsToggle *duplicateTabs = [self switchWithKey:NPDuplicateTabsDefaultsKey];
     NPSettingsToggle *sidebarTabs = [self switchWithKey:NPShowTabsInSidebarDefaultsKey];
     NPSettingsToggle *searchNotes = [self switchWithKey:NPSearchAcrossNotesDefaultsKey];
     NPSettingsToggle *kanban = [self switchWithKey:NPKanbanEnabledDefaultsKey];
     self.featureSwitches = @[markdown, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch,
                              spellCheck, pastedURLs, textCount, restore, autoHideTabs, reorderTabs, pinTabs,
-                             sidebarTabs, searchNotes, kanban];
+                             duplicateTabs, sidebarTabs, searchNotes, kanban];
     self.automaticUpdateChecksSwitch = [[NPSettingsToggle alloc] initWithFrame:NSZeroRect];
     self.automaticUpdateChecksSwitch.identifier = @"NotepadAutomaticUpdates";
     self.automaticUpdateChecksSwitch.enabled = NO;
@@ -1478,6 +1481,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
                             @"Rest the pointer at the window edge to peek. Use Keep Tabs Visible to pin or hide tabs.", autoHideTabs),
                 SettingsRow(@"arrow.up.and.down.and.arrow.left.and.right", @"Drag to reorder tabs", @"Drag a note tab to move it in the tab bar or sidebar.", reorderTabs),
                 SettingsRow(@"pin", @"Pinned tabs", @"Keep pinned notes at the start of the tab bar or sidebar.", pinTabs),
+                SettingsRow(@"plus.square.on.square", @"Duplicate tabs", @"Right-click a note tab to copy it into a new draft.", duplicateTabs),
                 SettingsRow(@"magnifyingglass", @"Search across notes", @"Use Find to search titles and text across open notes.", searchNotes),
                 SettingsRow(@"arrow.counterclockwise", @"Restore tabs and drafts on launch", @"You can also restore saved drafts from the File menu.", restore),
             ]),
