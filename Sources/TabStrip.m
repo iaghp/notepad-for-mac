@@ -37,6 +37,22 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
     return [icon imageWithSymbolConfiguration:size] ?: icon;
 }
 
+// The shortest trailing folder path that sets a file apart from others with the same name.
+static NSString *DistinguishingFolder(NSString *path, NSArray<NSString *> *openPaths) {
+    NSArray<NSString *> *folders = path.stringByDeletingLastPathComponent.pathComponents;
+    NSUInteger needed = 0;
+    for (NSString *other in openPaths) {
+        if ([other isEqualToString:path] || ![other.lastPathComponent isEqualToString:path.lastPathComponent]) continue;
+        NSArray<NSString *> *otherFolders = other.stringByDeletingLastPathComponent.pathComponents;
+        NSUInteger shared = 0;
+        while (shared < MIN(folders.count, otherFolders.count) &&
+               [folders[folders.count - shared - 1] isEqualToString:otherFolders[otherFolders.count - shared - 1]]) shared++;
+        needed = MAX(needed, MIN(shared + 1, folders.count));
+    }
+    if (!needed) return nil;
+    return [NSString pathWithComponents:[folders subarrayWithRange:NSMakeRange(folders.count - needed, needed)]];
+}
+
 @interface NPTabScroller : NSScrollView
 @end
 
@@ -985,8 +1001,17 @@ static NSImage *NoteSearchIcon(BOOL sidebar) {
 
 - (NSMenu *)allTabsMenu {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"All Tabs"];
+    NSMutableArray<NSString *> *openPaths = [NSMutableArray array];
     for (NSView *tab in self.tabDocument.subviews) {
-        NSMenuItem *item = [menu addItemWithTitle:tab.accessibilityLabel ?: @"Untitled"
+        NSString *path = self.filePathForTab ? self.filePathForTab(tab) : nil;
+        if (path) [openPaths addObject:path];
+    }
+    for (NSView *tab in self.tabDocument.subviews) {
+        NSString *title = tab.accessibilityLabel ?: @"Untitled";
+        NSString *path = self.filePathForTab ? self.filePathForTab(tab) : nil;
+        NSString *folder = path ? DistinguishingFolder(path, openPaths) : nil;
+        if (folder) title = [NSString stringWithFormat:@"%@ — %@", title, folder];
+        NSMenuItem *item = [menu addItemWithTitle:title
                                           action:@selector(selectTabFromMenu:) keyEquivalent:@""];
         item.target = self;
         item.representedObject = tab;

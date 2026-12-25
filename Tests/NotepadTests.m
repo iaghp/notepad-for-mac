@@ -4002,6 +4002,57 @@ static void TestPinnedTabStripLayout(void) {
     puts("PASS pinned tab strip layout");
 }
 
+static void TestAllTabsFolderNames(void) {
+    NPTabStrip *strip = [[NPTabStrip alloc] initWithNewTabButton:[NSButton buttonWithTitle:@"+" target:nil action:NULL]];
+    strip.frame = NSMakeRect(0, 0, 330, 52);
+    NSView *document = strip.tabDocument;
+    strip.filePathForTab = ^NSString *(NSView *tab) { return tab.identifier; };
+    NSView *(^addFile)(NSString *) = ^NSView *(NSString *path) {
+        NSView *tab = AddTestTab(document, path.lastPathComponent);
+        tab.identifier = path;
+        return tab;
+    };
+    NSArray<NSString *> *(^menuTitles)(void) = ^NSArray<NSString *> * {
+        return [[strip allTabsMenu].itemArray valueForKey:@"title"];
+    };
+
+    NSView *work = addFile(@"/Users/me/Work/plan.txt");
+    NSView *draft = AddTestTab(document, @"plan.txt");
+    addFile(@"/Users/me/Work/budget.txt");
+    NSView *home = addFile(@"/Users/me/Home/plan.txt");
+    NSView *settings = AddTestTab(document, @"Settings");
+    [strip updateLayoutWithUtilityTabs:@[settings] selectedTab:home];
+    NSArray<NSString *> *expected = @[@"plan.txt — Work", @"plan.txt", @"budget.txt", @"plan.txt — Home", @"Settings"];
+    Expect([menuTitles() isEqualToArray:expected],
+           @"Only saved files with matching names show their folder, and the menu keeps the tab order.");
+    Expect([work.accessibilityLabel isEqualToString:@"plan.txt"] && [home.accessibilityLabel isEqualToString:@"plan.txt"],
+           @"Folder names in the menu leave the tab titles alone.");
+
+    __block NSView *selected = nil;
+    strip.selectTab = ^(NSView *tab) { selected = tab; };
+    NSMenu *menu = [strip allTabsMenu];
+    Expect([menu itemAtIndex:3].state == NSControlStateValueOn && [menu itemAtIndex:0].state == NSControlStateValueOff,
+           @"The checkmark stays on the active file.");
+    [menu performActionForItemAtIndex:0];
+    Expect(selected == work, @"Choosing a file with a folder name opens its own tab.");
+    [menu performActionForItemAtIndex:3];
+    Expect(selected == home, @"The other matching file opens separately.");
+
+    [home removeFromSuperview];
+    Expect([menuTitles().firstObject isEqualToString:@"plan.txt"], @"The folder name goes away once the duplicate closes.");
+
+    [work removeFromSuperview];
+    [draft removeFromSuperview];
+    addFile(@"/Users/me/Work/May/plan.txt");
+    addFile(@"/Users/me/Home/May/plan.txt");
+    addFile(@"/Users/me/Archive/plan.txt");
+    addFile(@"/plan.txt");
+    expected = @[@"budget.txt", @"Settings", @"plan.txt — Work/May", @"plan.txt — Home/May", @"plan.txt — Archive", @"plan.txt — /"];
+    Expect([menuTitles() isEqualToArray:expected],
+           @"Files in folders with the same name show just enough of the path to tell them apart.");
+    puts("PASS All Tabs folder names");
+}
+
 static void SendTabPointerSequence(NSWindow *window, NSPoint start, NSPoint end, NSTimeInterval hold) {
     NSTimeInterval pressed = NSProcessInfo.processInfo.systemUptime;
     NSEventType types[] = { NSEventTypeLeftMouseDown, NSEventTypeLeftMouseDragged, NSEventTypeLeftMouseUp };
@@ -4341,6 +4392,7 @@ int main(void) {
         TestTabHover();
         TestTabDragMotion();
         TestPinnedTabStripLayout();
+        TestAllTabsFolderNames();
         TestCompactTabCloseTarget();
         TestTopTabWindowDragGuard();
         TestSidebarWindowDragging();
