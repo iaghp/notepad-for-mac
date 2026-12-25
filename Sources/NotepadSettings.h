@@ -25,6 +25,7 @@ extern NSString *const NPCheckboxesDefaultsKey;
 extern NSString *const NPSortCompletedDefaultsKey;
 extern NSString *const NPReorderChecklistItemsDefaultsKey;
 extern NSString *const NPRestoreTabsDefaultsKey;
+extern NSString *const NPSuggestFilenamesDefaultsKey;
 extern NSString *const NPAutoHideTabsDefaultsKey;
 extern NSString *const NPShowTabsInSidebarDefaultsKey;
 extern NSString *const NPDragToReorderTabsDefaultsKey;
