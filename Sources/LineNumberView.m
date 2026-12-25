@@ -162,7 +162,8 @@ NSArray<NSNumber *> *NPLineStarts(NSString *text) {
         NSUInteger start = starts[number - 1].unsignedIntegerValue;
         if (start == length) {
             NSRect line = [editor trailingListLine];
-            NSFont *font = editor.typingAttributes[NSFontAttributeName] ?: editor.font;
+            // Typing attributes follow the caret, which can be in a different paragraph.
+            NSFont *font = [editor trailingBlockFont];
             if (NSMinY(line) < NSMaxY(bounds)) block(number, top + NSMinY(line) + [layout defaultBaselineOffsetForFont:font]);
             return;
         }

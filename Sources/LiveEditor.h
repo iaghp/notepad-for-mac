@@ -17,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (NSDictionary *)formattingSnapshot;
 - (void)refreshTypingAttributes;
 - (CGFloat)effectiveTextSize;
+- (NSFont *)trailingBlockFont;
 - (NSRect)trailingListLine;
 - (void)applyBlockStyle:(NPBlockStyle)style;
 - (void)toggleInlineStyle:(NPInlineStyle)style;

@@ -1339,6 +1339,14 @@ static void TestLineNumbers(void) {
     Expect([baselines[@4] doubleValue] - [baselines[@3] doubleValue] > lineHeight * 3, @"A wrapped line has one number.");
     Expect(fabs([baselines[@5] doubleValue] - [baselines[@4] doubleValue] - lineHeight) < 1.5,
            @"The empty last line follows the line above it.");
+    editor.selectedRange = NSMakeRange(1, 0);
+    [editor refreshTypingAttributes];
+    NSDictionary *inHeading = AllLineBaselines(numbers, editor);
+    editor.selectedRange = NSMakeRange(editor.string.length, 0);
+    [editor refreshTypingAttributes];
+    NSDictionary *atEnd = AllLineBaselines(numbers, editor);
+    Expect(fabs([inHeading[@5] doubleValue] - [atEnd[@5] doubleValue]) < 0.01,
+           [NSString stringWithFormat:@"Moving into a heading keeps the last line number at %@, got %@.", atEnd[@5], inHeading[@5]]);
 
     [editor loadDocument:[[NSAttributedString alloc] initWithString:@"One\n\nThree\r\n\r\nFive"] trailingBlock:NPBlockBody listLevel:0];
     baselines = AllLineBaselines(numbers, editor);
