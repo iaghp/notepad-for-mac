@@ -14,6 +14,7 @@ NSString *const NPCheckboxesDefaultsKey = @"NotepadCheckboxes";
 NSString *const NPSortCompletedDefaultsKey = @"NotepadSortCompleted";
 NSString *const NPReorderChecklistItemsDefaultsKey = @"NotepadReorderChecklistItems";
 NSString *const NPRestoreTabsDefaultsKey = @"NotepadRestoreTabs";
+NSString *const NPSuggestFilenamesDefaultsKey = @"NotepadSuggestFilenames";
 NSString *const NPAutoHideTabsDefaultsKey = @"NotepadAutoHideTabs";
 NSString *const NPShowTabsInSidebarDefaultsKey = @"NotepadShowTabsInSidebar";
 NSString *const NPDragToReorderTabsDefaultsKey = @"NotepadDragToReorderTabs";
@@ -84,6 +85,7 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
         NPSortCompletedDefaultsKey: @NO,
         NPReorderChecklistItemsDefaultsKey: @NO,
         NPRestoreTabsDefaultsKey: @YES,
+        NPSuggestFilenamesDefaultsKey: @NO,
         NPAutoHideTabsDefaultsKey: @NO,
         NPShowTabsInSidebarDefaultsKey: @NO,
         NPDragToReorderTabsDefaultsKey: @YES,
@@ -1438,6 +1440,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *textCount = [self switchWithKey:NPTextCountDefaultsKey];
     NPSettingsToggle *restore = [self switchWithKey:NPRestoreTabsDefaultsKey];
     restore.toolTip = @"Saved drafts can still be recovered from the File menu.";
+    NPSettingsToggle *suggestFilenames = [self switchWithKey:NPSuggestFilenamesDefaultsKey];
     NPSettingsToggle *autoHideTabs = [self switchWithKey:NPAutoHideTabsDefaultsKey];
     NPSettingsToggle *reorderTabs = [self switchWithKey:NPDragToReorderTabsDefaultsKey];
     NPSettingsToggle *pinTabs = [self switchWithKey:NPPinTabsDefaultsKey];
@@ -1445,7 +1448,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *sidebarTabs = [self switchWithKey:NPShowTabsInSidebarDefaultsKey];
     NPSettingsToggle *searchNotes = [self switchWithKey:NPSearchAcrossNotesDefaultsKey];
     NPSettingsToggle *kanban = [self switchWithKey:NPKanbanEnabledDefaultsKey];
-    self.featureSwitches = @[markdown, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch,
+    self.featureSwitches = @[markdown, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch, suggestFilenames,
                              spellCheck, pastedURLs, textCount, restore, autoHideTabs, reorderTabs, pinTabs,
                              duplicateTabs, sidebarTabs, searchNotes, kanban];
     self.automaticUpdateChecksSwitch = [[NPSettingsToggle alloc] initWithFrame:NSZeroRect];
@@ -1484,6 +1487,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
                 SettingsRow(@"plus.square.on.square", @"Duplicate tabs", @"Right-click a note tab to copy it into a new draft.", duplicateTabs),
                 SettingsRow(@"magnifyingglass", @"Search across notes", @"Use Find to search titles and text across open notes.", searchNotes),
                 SettingsRow(@"arrow.counterclockwise", @"Restore tabs and drafts on launch", @"You can also restore saved drafts from the File menu.", restore),
+                SettingsRow(@"doc.text", @"Suggest filenames for new drafts", @"Use the first line of a draft as its filename when you first save it.", suggestFilenames),
             ]),
         ]],
         [NPSettingsSection sectionWithTitle:@"Appearance" symbol:@"circle.lefthalf.filled" groups:@[

@@ -11,6 +11,7 @@
 #import "KanbanBoard.h"
 #import "KanbanView.h"
 #import "SessionStore.h"
+#import "SuggestedFilename.h"
 #import "TabStrip.h"
 #import "TextCount.h"
 #import "WindowCursor.h"
@@ -291,6 +292,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic, strong) id noteSearchClickMonitor;
 @property (nonatomic) BOOL spellCheckingEnabled;
 @property (nonatomic) BOOL clickablePastedURLs;
+@property (nonatomic) BOOL suggestsFilenames;
 @property (nonatomic) BOOL showsTextCount;
 @property (nonatomic, strong) NSTextField *textCountLabel;
 @property (nonatomic, strong) NSLayoutConstraint *textCountAfterWarning;
@@ -669,6 +671,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.sortsCompletedTasks = [defaults boolForKey:NPSortCompletedDefaultsKey];
     self.reordersChecklistItems = [defaults boolForKey:NPReorderChecklistItemsDefaultsKey];
     self.restoresTabs = [defaults boolForKey:NPRestoreTabsDefaultsKey];
+    self.suggestsFilenames = [defaults boolForKey:NPSuggestFilenamesDefaultsKey];
     self.autoHidesTabs = [defaults boolForKey:NPAutoHideTabsDefaultsKey];
     self.showsTabsInSidebar = [defaults boolForKey:NPShowTabsInSidebarDefaultsKey];
     self.dragToReorderTabs = [defaults boolForKey:NPDragToReorderTabsDefaultsKey];
@@ -2494,7 +2497,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         panel.directoryURL = url.URLByDeletingLastPathComponent;
         panel.nameFieldStringValue = url.lastPathComponent;
     } else {
-        panel.nameFieldStringValue = NPHasMarkdownFormatting(note.formatting) ? @"Untitled.md" : @"Untitled.txt";
+        NSString *extension = NPHasMarkdownFormatting(note.formatting) ? @"md" : @"txt";
+        panel.nameFieldStringValue = NPSuggestedFilename(self.suggestsFilenames ? note.text : @"", extension);
     }
     while ([panel runModal] == NSModalResponseOK) {
         NSURL *destination = [self.session saveDestinationForNote:note proposedURL:panel.URL];

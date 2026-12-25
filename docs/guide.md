@@ -38,6 +38,7 @@ Use **Add Card** to write a plain-text card in any column. Drag a card to reorde
 - **Pinned tabs** keeps important notes in a compact group. Right-click a note tab and choose **Pin Tab**, or use the **Window** menu. Pins appear below the sidebar controls or at the left of the top tab bar. Turn off the option to return to your ordinary tab order.
 - **Duplicate tabs** adds **Duplicate Tab** to the menu you get by right-clicking a note tab. It opens a copy with the same text, formatting, and checkboxes, including edits you haven’t saved. The copy is a separate, unpinned draft, so saving it asks for a new file and leaves the original alone.
 - **Restore tabs and drafts on launch** is on by default and reopens your notes automatically. You can also choose **File → Restore Saved Tabs** whenever you need them.
+- **Suggest filenames for new drafts** fills in the first line of a draft as its filename the first time you save it. You can change the name before saving. Files that are already saved keep their names.
 - **Search across notes** adds a magnifying-glass button at the right end of the top bar or in the sidebar header. Click it or press **⌘F** to open the centered search panel. Results are grouped by note and highlight matches in titles and sentences. Click a result, or use the arrow keys and **Return** to jump to the match. Use **⇧⌘F** to find text in the current note while this option is on.
 
 ### Appearance

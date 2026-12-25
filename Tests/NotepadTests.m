@@ -14,6 +14,7 @@
 #import "NotepadShortcuts.h"
 #import "ReleaseNotes.h"
 #import "SessionStore.h"
+#import "SuggestedFilename.h"
 #import "TabStrip.h"
 #import "TaskListEditing.h"
 #import "TextCount.h"
@@ -1283,6 +1284,42 @@ static void TestTextCount(void) {
     puts("PASS word and character counts");
 }
 
+static void ExpectFilename(NSString *text, NSString *extension, NSString *expected, NSString *message) {
+    NSString *name = NPSuggestedFilename(text, extension);
+    Expect([name isEqualToString:expected], [NSString stringWithFormat:@"%@ Got “%@”.", message, name]);
+}
+
+static void TestSuggestedFilename(void) {
+    ExpectFilename(@"\n \t\r\n  Weekend plans  \nFind a café", @"txt", @"Weekend plans.txt",
+                   @"The first nonblank line is trimmed and used as the name.");
+    ExpectFilename(@"Weekend plans", @"md", @"Weekend plans.md", @"The name keeps the chosen extension.");
+    ExpectFilename(@"Notes 12/25: draft", @"txt", @"Notes 12-25-draft.txt", @"Slashes and colons are replaced.");
+    ExpectFilename(@"One\ttwo", @"txt", @"One-two.txt", @"Control characters are replaced.");
+    ExpectFilename(@"...To be continued...", @"txt", @"To be continued.txt", @"Dots at either end are dropped.");
+    ExpectFilename(@"Version 1.2", @"txt", @"Version 1.2.txt", @"Dots inside the name are kept.");
+    ExpectFilename(@"todo.TXT", @"txt", @"todo.txt", @"A line ending in the extension doesn’t repeat it.");
+    ExpectFilename(@"readme.md", @"txt", @"readme.txt", @"A different note extension is replaced.");
+    ExpectFilename(@"report.txt.txt", @"txt", @"report.txt", @"Repeated extensions are collapsed.");
+    ExpectFilename(@"notes.MD.markdown", @"md", @"notes.md", @"Repeated Markdown extensions are case insensitive.");
+    for (NSString *blank in @[@"", @" \n\t\n", @"/ : /\nSecond line", @"..."]) {
+        ExpectFilename(blank, @"txt", @"Untitled.txt", @"A line with no usable name falls back to Untitled.");
+    }
+
+    NSString *family = @"👨‍👩‍👧‍👦";
+    NSString *start = [@"" stringByPaddingToLength:60 withString:@"a" startingAtIndex:0];
+    ExpectFilename([start stringByAppendingString:@".txt extra"], @"txt", [start stringByAppendingString:@".txt"],
+                   @"Shortening a line can expose an extension at the limit.");
+    ExpectFilename([start stringByAppendingString:@".md more"], @"md", [start stringByAppendingString:@".md"],
+                   @"Trimming a shortened line can expose a Markdown extension.");
+    ExpectFilename([start stringByAppendingString:@"b.txt"], @"txt", [start stringByAppendingString:@"b.txt"],
+                   @"An existing extension across the limit isn't cut in half.");
+    ExpectFilename([NSString stringWithFormat:@"%@%@ picnic", start, family], @"txt", [start stringByAppendingString:@".txt"],
+                   @"A long line is cut without splitting an emoji.");
+    ExpectFilename([family stringByAppendingString:@" picnic"], @"md", [family stringByAppendingString:@" picnic.md"],
+                   @"Emoji are kept in a short name.");
+    puts("PASS suggested filenames");
+}
+
 static void TestSettingsDefaults(void) {
     NSString *suite = [@"org.example.notepad.defaults-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -1291,6 +1328,7 @@ static void TestSettingsDefaults(void) {
            ![defaults boolForKey:NPSortCompletedDefaultsKey] &&
            ![defaults boolForKey:NPSpellCheckDefaultsKey] &&
            [[defaults objectForKey:NPReorderChecklistItemsDefaultsKey] isEqual:@NO] &&
+           [[defaults objectForKey:NPSuggestFilenamesDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPShowTabsInSidebarDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPPinTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPDuplicateTabsDefaultsKey] isEqual:@NO] &&
@@ -4456,6 +4494,7 @@ int main(void) {
 
         TestSettingsDefaults();
         TestTextCount();
+        TestSuggestedFilename();
         TestFeatureOverview();
         TestNoteSearch();
         TestNoteSearchPages();
