@@ -32,6 +32,7 @@ extern NSString *const NPPinTabsDefaultsKey;
 extern NSString *const NPSearchAcrossNotesDefaultsKey;
 extern NSString *const NPSpellCheckDefaultsKey;
 extern NSString *const NPClickablePastedURLsDefaultsKey;
+extern NSString *const NPTextCountDefaultsKey;
 extern NSString *const NPKanbanEnabledDefaultsKey;
 
 void NPRegisterSettingsDefaults(NSUserDefaults *defaults);

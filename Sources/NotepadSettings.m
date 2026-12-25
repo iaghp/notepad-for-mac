@@ -21,6 +21,7 @@ NSString *const NPPinTabsDefaultsKey = @"NotepadPinTabs";
 NSString *const NPSearchAcrossNotesDefaultsKey = @"NotepadSearchAcrossNotes";
 NSString *const NPSpellCheckDefaultsKey = @"NotepadSpellCheck";
 NSString *const NPClickablePastedURLsDefaultsKey = @"NotepadClickablePastedURLs";
+NSString *const NPTextCountDefaultsKey = @"NotepadTextCount";
 NSString *const NPKanbanEnabledDefaultsKey = @"NotepadKanbanEnabled";
 
 static NSString *const NPLegacyCustomThemeEnabledDefaultsKey = @"NotepadCustomThemeEnabled";
@@ -89,6 +90,7 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
         NPSearchAcrossNotesDefaultsKey: @NO,
         NPSpellCheckDefaultsKey: @NO,
         NPClickablePastedURLsDefaultsKey: @NO,
+        NPTextCountDefaultsKey: @NO,
         NPKanbanEnabledDefaultsKey: @NO,
     }];
 }
@@ -1431,6 +1433,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     self.wrapSwitch.action = @selector(changeWrap:);
     NPSettingsToggle *spellCheck = [self switchWithKey:NPSpellCheckDefaultsKey];
     NPSettingsToggle *pastedURLs = [self switchWithKey:NPClickablePastedURLsDefaultsKey];
+    NPSettingsToggle *textCount = [self switchWithKey:NPTextCountDefaultsKey];
     NPSettingsToggle *restore = [self switchWithKey:NPRestoreTabsDefaultsKey];
     restore.toolTip = @"Saved drafts can still be recovered from the File menu.";
     NPSettingsToggle *autoHideTabs = [self switchWithKey:NPAutoHideTabsDefaultsKey];
@@ -1440,8 +1443,8 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *searchNotes = [self switchWithKey:NPSearchAcrossNotesDefaultsKey];
     NPSettingsToggle *kanban = [self switchWithKey:NPKanbanEnabledDefaultsKey];
     self.featureSwitches = @[markdown, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch,
-                             spellCheck, pastedURLs, restore, autoHideTabs, reorderTabs, pinTabs, sidebarTabs,
-                             searchNotes, kanban];
+                             spellCheck, pastedURLs, textCount, restore, autoHideTabs, reorderTabs, pinTabs,
+                             sidebarTabs, searchNotes, kanban];
     self.automaticUpdateChecksSwitch = [[NPSettingsToggle alloc] initWithFrame:NSZeroRect];
     self.automaticUpdateChecksSwitch.identifier = @"NotepadAutomaticUpdates";
     self.automaticUpdateChecksSwitch.enabled = NO;
@@ -1453,6 +1456,8 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
                 SettingsRow(@"arrow.turn.down.left", @"Wrap long lines", @"Read long lines without scrolling sideways.", self.wrapSwitch),
                 SettingsRow(@"text.badge.checkmark", @"Check spelling as you type", @"Show spelling hints and keep your words as typed.", spellCheck),
                 SettingsRow(@"link", @"Make pasted URLs clickable", @"Turn pasted web addresses into links.", pastedURLs),
+                SettingsRow(@"textformat.123", @"Show word and character count",
+                            @"Count the current note or selection at the bottom of the editor.", textCount),
             ]),
             SettingsGroup(@"Checklists", @"checkmark.square", @[
                 SettingsRow(@"checkmark.square", @"Checkboxes", @"Turn checklist markers into clickable tasks.", checkboxes),

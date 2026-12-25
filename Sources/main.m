@@ -12,6 +12,7 @@
 #import "KanbanView.h"
 #import "SessionStore.h"
 #import "TabStrip.h"
+#import "TextCount.h"
 #import "WindowCursor.h"
 #import "NotepadChrome-Swift.h"
 #import <QuartzCore/CAAnimation.h>
@@ -95,6 +96,7 @@ static const CGFloat NPSidebarMinWidth = 176;
 static const CGFloat NPSidebarMaxWidth = 440;
 static const CGFloat NPSidebarMinEditorWidth = 216;
 static NSString *const NPSidebarWidthDefaultsKey = @"NotepadSidebarWidth";
+static const CGFloat NPTextCountHeight = 28;
 static const CGFloat NPCardGap = 8;
 static const CGFloat NPCardRadius = 10;
 static const NSTimeInterval NPSidebarRevealDuration = 0.24;
@@ -287,6 +289,11 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic, strong) id noteSearchClickMonitor;
 @property (nonatomic) BOOL spellCheckingEnabled;
 @property (nonatomic) BOOL clickablePastedURLs;
+@property (nonatomic) BOOL showsTextCount;
+@property (nonatomic, strong) NSTextField *textCountLabel;
+@property (nonatomic, strong) NSLayoutConstraint *textCountAfterWarning;
+@property (nonatomic, strong) NSOperationQueue *textCountQueue;
+@property (nonatomic, strong) NSBlockOperation *textCountOperation;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NPTab *> *tabViews;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSScrollView *> *editors;
 @property (nonatomic, strong) NSMutableArray<NSString *> *pendingOpenPaths;
@@ -600,6 +607,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         view.frame = self.editorHost.bounds;
         view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         [self.editorHost addSubview:view];
+        [self updateTextCount];
         [self refreshTabs];
     }
     [self.window makeKeyAndOrderFront:sender];
@@ -665,6 +673,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.searchAcrossNotes = [defaults boolForKey:NPSearchAcrossNotesDefaultsKey];
     self.spellCheckingEnabled = [defaults boolForKey:NPSpellCheckDefaultsKey];
     self.clickablePastedURLs = [defaults boolForKey:NPClickablePastedURLsDefaultsKey];
+    self.showsTextCount = [defaults boolForKey:NPTextCountDefaultsKey];
     self.kanbanEnabled = [defaults boolForKey:NPKanbanEnabledDefaultsKey];
 }
 
@@ -730,8 +739,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 - (void)applyEditorBackdrop {
     BOOL translucent = self.editorTransparency > 0;
     self.editorMatte.hidden = !translucent;
-    self.editorTint.hidden = !translucent;
-    if (translucent) {
+    BOOL tinted = translucent || self.showsTextCount;
+    self.editorTint.hidden = !tinted;
+    if (tinted) {
         [self.editorTint setColor:[self editorBackground] opacity:1 - self.editorTransparency];
     }
     NSColor *ground = [self toolbarBackground];
@@ -908,6 +918,18 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.saveWarning.translatesAutoresizingMaskIntoConstraints = NO;
     [root addSubview:self.saveWarning];
 
+    self.textCountLabel = [NSTextField labelWithString:@""];
+    self.textCountLabel.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightRegular];
+    self.textCountLabel.textColor = NSColor.secondaryLabelColor;
+    self.textCountLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    self.textCountLabel.hidden = YES;
+    self.textCountLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.textCountLabel setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                                  forOrientation:NSLayoutConstraintOrientationHorizontal];
+    [self.editorHost addSubview:self.textCountLabel];
+    self.textCountAfterWarning = [self.textCountLabel.leadingAnchor
+        constraintGreaterThanOrEqualToAnchor:self.saveWarning.trailingAnchor constant:12];
+
     self.editorTop = [self.editorHost.topAnchor constraintEqualToAnchor:root.topAnchor];
     self.editorBelowTabs = [self.editorHost.topAnchor constraintEqualToAnchor:strip.bottomAnchor];
     self.editorLeading = [self.editorHost.leadingAnchor constraintEqualToAnchor:root.leadingAnchor];
@@ -948,6 +970,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         self.editorBottom,
         [self.saveWarning.leadingAnchor constraintEqualToAnchor:self.editorHost.leadingAnchor constant:18],
         [self.saveWarning.bottomAnchor constraintEqualToAnchor:self.editorHost.bottomAnchor constant:-8],
+        [self.textCountLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.editorHost.leadingAnchor constant:18],
+        [self.textCountLabel.trailingAnchor constraintEqualToAnchor:self.editorHost.trailingAnchor constant:-18],
+        [self.textCountLabel.bottomAnchor constraintEqualToAnchor:self.editorHost.bottomAnchor constant:-8],
     ]];
     [NSLayoutConstraint activateConstraints:self.topTabLayout];
     [self updateTabLayout];
@@ -1594,12 +1619,21 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self scheduleSave];
 }
 
+- (NSRect)editorFrame {
+    NSRect frame = self.editorHost.bounds;
+    if (self.showsTextCount) {
+        frame.origin.y += NPTextCountHeight;
+        frame.size.height = MAX(0, NSHeight(frame) - NPTextCountHeight);
+    }
+    return frame;
+}
+
 - (NSScrollView *)editorForNote:(NPNote *)note {
     NSScrollView *scroll = self.editors[note.identifier];
     if (!scroll && [note refreshFileIfNeeded]) [self scheduleSave];
     [self updateMarkdownRepresentationForNote:note];
     if (scroll) return scroll;
-    NSRect rect = self.editorHost.bounds;
+    NSRect rect = [self editorFrame];
     scroll = [[NSScrollView alloc] initWithFrame:rect];
     scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     scroll.hasVerticalScroller = YES;
@@ -1747,10 +1781,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.session.selectedID = note.identifier;
     NSScrollView *scroll = [self editorForNote:note];
     if (!scroll.superview) {
-        scroll.frame = self.editorHost.bounds;
+        scroll.frame = [self editorFrame];
         [self.editorHost addSubview:scroll];
         [self applyWrappingToEditor:scroll];
     }
+    if (changed) self.textCountLabel.stringValue = @"";
+    [self updateTextCount];
     [self refreshTabs];
     [self.window makeFirstResponder:scroll.documentView];
     if (changed) [self scheduleSave];
@@ -2213,6 +2249,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.visibleNote.selection = text.selectedRange;
     self.visibleNote.dirty = YES;
     [self.tabViews[self.visibleNote.identifier] displayNote:self.visibleNote selected:YES];
+    [self updateTextCount];
     [self scheduleSave];
 }
 
@@ -2221,9 +2258,52 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NPLiveEditor *text = notification.object;
     [text refreshTypingAttributes];
     NSRange selection = text.selectedRange;
+    if (selection.length || self.visibleNote.selection.length) [self updateTextCount];
     if (NSEqualRanges(selection, self.visibleNote.selection)) return;
     self.visibleNote.selection = selection;
     [self scheduleSave];
+}
+
+- (void)updateTextCount {
+    [self.textCountOperation cancel];
+    self.textCountOperation = nil;
+    NPLiveEditor *editor = self.showsTextCount ? [self activeEditor] : nil;
+    self.textCountLabel.hidden = !editor;
+    if (!editor) return;
+    if (!self.textCountQueue) {
+        self.textCountQueue = [NSOperationQueue new];
+        self.textCountQueue.maxConcurrentOperationCount = 1;
+        self.textCountQueue.qualityOfService = NSQualityOfServiceUserInitiated;
+    }
+
+    BOOL selection = editor.selectedRange.length > 0;
+    NSMutableArray<NSString *> *passages = [NSMutableArray array];
+    if (selection) {
+        for (NSValue *range in editor.selectedRanges) [passages addObject:[editor.string substringWithRange:range.rangeValue]];
+    } else {
+        [passages addObject:[editor.string copy]];
+    }
+    NSBlockOperation *operation = [NSBlockOperation new];
+    __weak NSBlockOperation *pending = operation;
+    __weak NPApp *app = self;
+    [operation addExecutionBlock:^{
+        NPTextCount total = {0, 0};
+        for (NSString *passage in passages) {
+            NPTextCount count = NPCountText(passage);
+            total.words += count.words;
+            total.characters += count.characters;
+        }
+        NSString *description = NPTextCountDescription(total, selection);
+        NSBlockOperation *finished = pending;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NPApp *current = app;
+            if (!finished || current.textCountOperation != finished) return;
+            current.textCountOperation = nil;
+            current.textCountLabel.stringValue = description;
+        });
+    }];
+    self.textCountOperation = operation;
+    [self.textCountQueue addOperation:operation];
 }
 
 - (NSUndoManager *)undoManagerForTextView:(NSTextView *)view {
@@ -2249,9 +2329,11 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (!error && [self.session writeToURL:self.sessionURL error:&error]) {
         self.needsSave = NO;
         self.saveWarning.hidden = YES;
+        self.textCountAfterWarning.active = NO;
         return YES;
     }
     self.saveWarning.hidden = NO;
+    self.textCountAfterWarning.active = YES;
     if (showError) {
         NSAlert *alert = [[NSAlert alloc] init];
         alert.messageText = @"Notepad couldn’t save your open tabs.";

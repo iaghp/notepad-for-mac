@@ -16,6 +16,7 @@
 #import "SessionStore.h"
 #import "TabStrip.h"
 #import "TaskListEditing.h"
+#import "TextCount.h"
 #import "WindowCursor.h"
 
 #include <stdio.h>
@@ -1260,6 +1261,28 @@ static void TestMarkdownFileTaskMarkers(void) {
     puts("PASS Markdown file task markers");
 }
 
+static void TestTextCount(void) {
+    NPTextCount empty = NPCountText(@"");
+    Expect(empty.words == 0 && empty.characters == 0, @"An empty note has no words or characters.");
+    NPTextCount plain = NPCountText(@"Hello world");
+    Expect(plain.words == 2 && plain.characters == 11, @"Spaces count as characters and separate words.");
+    NPTextCount punctuated = NPCountText(@"Don’t stop,\nplease.");
+    Expect(punctuated.words == 3 && punctuated.characters == 19,
+           @"Contractions stay whole, punctuation adds no words, and a line break is one character.");
+    Expect(NPCountText(@"👩🏽‍💻").characters == 1 && NPCountText(@"🇮🇳").characters == 1 &&
+           NPCountText(@"cafe\u0301").characters == 4, @"Composed characters count once.");
+    NPTextCount japanese = NPCountText(@"私は学生です");
+    Expect(japanese.words > 1 && japanese.characters == 6, @"Words are found in languages written without spaces.");
+    NPTextCount pasted = NPCountText([@"" stringByPaddingToLength:500000 withString:@"word " startingAtIndex:0]);
+    Expect(pasted.words == 100000 && pasted.characters == 500000, @"A long pasted note is counted in full.");
+
+    Expect([NPTextCountDescription(plain, NO) isEqualToString:@"2 words, 11 characters"] &&
+           [NPTextCountDescription(plain, YES) isEqualToString:@"Selection: 2 words, 11 characters"] &&
+           [NPTextCountDescription(NPCountText(@"I"), NO) isEqualToString:@"1 word, 1 character"],
+           @"The count names the selection and uses singular units for one.");
+    puts("PASS word and character counts");
+}
+
 static void TestSettingsDefaults(void) {
     NSString *suite = [@"org.example.notepad.defaults-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -1272,6 +1295,7 @@ static void TestSettingsDefaults(void) {
            [[defaults objectForKey:NPPinTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPSearchAcrossNotesDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPClickablePastedURLsDefaultsKey] isEqual:@NO] &&
+           [[defaults objectForKey:NPTextCountDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPKanbanEnabledDefaultsKey] isEqual:@NO],
            @"Feature settings default to off.");
     Expect([defaults integerForKey:NPThemeDefaultsKey] == NPThemeSystem &&
@@ -4368,6 +4392,7 @@ int main(void) {
         [window makeFirstResponder:editor];
 
         TestSettingsDefaults();
+        TestTextCount();
         TestFeatureOverview();
         TestNoteSearch();
         TestNoteSearchPages();
