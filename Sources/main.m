@@ -109,7 +109,9 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic, copy) NSString *symbol;
 @property (nonatomic, copy) NSString *tabTitle;
 @property (nonatomic, strong) NSMenuItem *pinActionItem;
+@property (nonatomic, strong) NSMenuItem *duplicateActionItem;
 @property (nonatomic) BOOL pinningEnabled;
+@property (nonatomic) BOOL duplicationEnabled;
 @property (nonatomic) BOOL inSidebar;
 @property (nonatomic) BOOL selected;
 - (void)displayTitle:(NSString *)title toolTip:(NSString *)toolTip selected:(BOOL)selected;
@@ -136,10 +138,10 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
             NSButton *button = close;
             return button && [button sendAction:button.action to:button.target];
         }]];
-    if (self.pinActionItem) {
-        __weak NSMenuItem *pin = self.pinActionItem;
-        [actions addObject:[[NSAccessibilityCustomAction alloc] initWithName:self.pinActionItem.title handler:^BOOL {
-            NSMenuItem *item = pin;
+    for (NSMenuItem *menuItem in self.menu.itemArray) {
+        __weak NSMenuItem *weakItem = menuItem;
+        [actions addObject:[[NSAccessibilityCustomAction alloc] initWithName:menuItem.title handler:^BOOL {
+            NSMenuItem *item = weakItem;
             return item && [NSApp sendAction:item.action to:item.target from:item];
         }]];
     }
@@ -151,23 +153,22 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 - (void)displayNote:(NPNote *)note selected:(BOOL)selected {
     NSString *title = NPNoteTitle(note);
     self.symbol = self.pinningEnabled && note.pinned ? @"pin.fill" : nil;
-    if (self.pinningEnabled && note.pinnable) {
-        if (!self.pinActionItem) {
-            NSMenu *menu = [[NSMenu alloc] initWithTitle:@""];
-            self.pinActionItem = [menu addItemWithTitle:@"Pin Tab" action:@selector(toggleNotePin:) keyEquivalent:@""];
-            self.pinActionItem.target = self.selectButton.target;
-            self.pinActionItem.representedObject = note;
-            self.menu = menu;
-            self.selectButton.menu = menu;
-            self.closeButton.menu = menu;
+    BOOL canPin = self.pinningEnabled && note.pinnable;
+    BOOL canDuplicate = self.duplicationEnabled && note.pinnable;
+    if (canPin != (self.pinActionItem != nil) || canDuplicate != (self.duplicateActionItem != nil)) {
+        NSMenu *menu = canPin || canDuplicate ? [[NSMenu alloc] initWithTitle:@""] : nil;
+        self.pinActionItem = canPin ? [menu addItemWithTitle:@"Pin Tab" action:@selector(toggleNotePin:) keyEquivalent:@""] : nil;
+        self.duplicateActionItem = canDuplicate ?
+            [menu addItemWithTitle:@"Duplicate Tab" action:@selector(duplicateTab:) keyEquivalent:@""] : nil;
+        for (NSMenuItem *item in menu.itemArray) {
+            item.target = self.selectButton.target;
+            item.representedObject = note;
         }
-        self.pinActionItem.title = note.pinned ? @"Unpin Tab" : @"Pin Tab";
-    } else if (self.pinActionItem) {
-        self.pinActionItem = nil;
-        self.menu = nil;
-        self.selectButton.menu = nil;
-        self.closeButton.menu = nil;
+        self.menu = menu;
+        self.selectButton.menu = menu;
+        self.closeButton.menu = menu;
     }
+    self.pinActionItem.title = note.pinned ? @"Unpin Tab" : @"Pin Tab";
     [self displayTitle:title toolTip:note.filePath ?: title selected:selected];
 }
 
@@ -274,6 +275,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic) BOOL showsTabsInSidebar;
 @property (nonatomic) BOOL dragToReorderTabs;
 @property (nonatomic) BOOL pinsTabs;
+@property (nonatomic) BOOL duplicatesTabs;
 @property (nonatomic, strong) NSMenuItem *pinTabMenuItem;
 @property (nonatomic) BOOL searchAcrossNotes;
 @property (nonatomic, strong) NSMenuItem *currentNoteFindMenuItem;
@@ -331,6 +333,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 - (void)formatInline:(NSMenuItem *)sender;
 - (void)toggleTask:(id)sender;
 - (void)toggleNotePin:(NSMenuItem *)sender;
+- (void)duplicateTab:(NSMenuItem *)sender;
 - (void)changeTextSize:(NSMenuItem *)sender;
 - (void)pasteMarkdown:(id)sender;
 @end
@@ -670,6 +673,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.showsTabsInSidebar = [defaults boolForKey:NPShowTabsInSidebarDefaultsKey];
     self.dragToReorderTabs = [defaults boolForKey:NPDragToReorderTabsDefaultsKey];
     self.pinsTabs = [defaults boolForKey:NPPinTabsDefaultsKey];
+    self.duplicatesTabs = [defaults boolForKey:NPDuplicateTabsDefaultsKey];
     self.searchAcrossNotes = [defaults boolForKey:NPSearchAcrossNotesDefaultsKey];
     self.spellCheckingEnabled = [defaults boolForKey:NPSpellCheckDefaultsKey];
     self.clickablePastedURLs = [defaults boolForKey:NPClickablePastedURLsDefaultsKey];
@@ -704,6 +708,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     BOOL wasReorderingEnabled = self.dragToReorderTabs;
     BOOL wasSidebar = self.showsTabsInSidebar;
     BOOL wasPinningEnabled = self.pinsTabs;
+    BOOL wasDuplicationEnabled = self.duplicatesTabs;
     BOOL wasMarkdownEnabled = self.markdownEnabled;
     BOOL wereCheckboxesEnabled = self.checkboxesEnabled;
     [self readSettings];
@@ -723,7 +728,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     if (!self.kanbanEnabled && self.kanbanTab) [self closeKanbanTab];
     else if (self.showsTabsInSidebar != wasSidebar || self.dragToReorderTabs != wasReorderingEnabled ||
-             self.pinsTabs != wasPinningEnabled) [self refreshTabs];
+             self.pinsTabs != wasPinningEnabled || self.duplicatesTabs != wasDuplicationEnabled) [self refreshTabs];
     else [self updateTabLayout];
 }
 
@@ -1737,6 +1742,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         tab.identifier = note.identifier;
         tab.inSidebar = self.showsTabsInSidebar;
         tab.pinningEnabled = self.pinsTabs;
+        tab.duplicationEnabled = self.duplicatesTabs;
         [tab displayNote:note selected:note == self.visibleNote];
         if (self.pinsTabs && note.pinned) [pinnedTabs addObject:tab];
         tabsByNote[note.identifier] = tab;
@@ -1807,6 +1813,14 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.needsSave = YES;
     [self saveSessionShowingError:NO];
     return YES;
+}
+
+- (void)duplicateTab:(NSMenuItem *)sender {
+    NPNote *note = sender.representedObject;
+    if (!self.duplicatesTabs || !note.pinnable || [self.session.notes indexOfObjectIdenticalTo:note] == NSNotFound) return;
+    // A tab that hasn't been opened yet can still hold an older version of its file.
+    [self editorForNote:note];
+    [self selectNote:[self.session duplicateNote:note]];
 }
 
 - (void)toggleNotePin:(NSMenuItem *)sender {

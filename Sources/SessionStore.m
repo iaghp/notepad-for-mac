@@ -567,6 +567,18 @@ static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger i
     return note;
 }
 
+- (NPNote *)duplicateNote:(NPNote *)note {
+    NPNote *duplicate = [NPNote new];
+    duplicate.text = note.text;
+    duplicate.formatting = note.formatting;
+    duplicate.markdownMode = note.markdownMode;
+    duplicate.markdownSource = note.markdownSource;
+    duplicate.selection = note.selection;
+    duplicate.dirty = YES;
+    [self.notes addObject:duplicate];
+    return duplicate;
+}
+
 - (NPNote *)openNoteForResolvedPath:(NSString *)path excluding:(NPNote *)note {
     for (NPNote *other in self.notes) {
         if (other == note || !other.filePath) continue;
