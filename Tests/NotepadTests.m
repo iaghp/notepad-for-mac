@@ -1957,6 +1957,40 @@ static void TestSaveAsOpenNote(void) {
     puts("PASS Save As open note conflicts");
 }
 
+static void TestExistingFileURL(void) {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *root = [manager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    NSURL *file = [root URLByAppendingPathComponent:@"Note #1.txt"];
+    NSURL *moved = [root URLByAppendingPathComponent:@"Moved.txt"];
+    NSData *original = [@"Original" dataUsingEncoding:NSUTF8StringEncoding];
+    Expect([manager createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:NULL] &&
+           [original writeToURL:file atomically:YES], @"The saved-file fixture can be created.");
+
+    NPNote *draft = [NPNote new];
+    draft.text = @"Untitled draft";
+    Expect(![draft existingFileURL], @"An untitled draft has no file to reveal.");
+
+    NPNote *note = [NPNote new];
+    Expect([note readFileFromURL:file error:NULL] == NPFileReadUpdated && !note.dirty &&
+           [[note existingFileURL].path isEqualToString:file.path], @"A saved note resolves to its file.");
+    note.text = @"Unsaved edit";
+    note.dirty = YES;
+    note.selection = NSMakeRange(2, 4);
+    Expect([[note existingFileURL].path isEqualToString:file.path], @"A note with unsaved edits still resolves to its file.");
+    Expect(note.dirty && [note.text isEqualToString:@"Unsaved edit"] && NSEqualRanges(note.selection, NSMakeRange(2, 4)) &&
+           [[NSData dataWithContentsOfURL:file] isEqualToData:original],
+           @"Locating the file leaves the edits, selection and saved contents alone.");
+
+    Expect([manager moveItemAtURL:file toURL:moved error:NULL] && ![note existingFileURL] &&
+           [note.filePath isEqualToString:file.path], @"A moved file is unavailable and the note keeps its saved path.");
+    Expect([manager createDirectoryAtURL:file withIntermediateDirectories:NO attributes:nil error:NULL] &&
+           ![note existingFileURL], @"A folder at the saved path is not mistaken for the note's file.");
+    Expect([manager removeItemAtURL:file error:NULL] && [manager moveItemAtURL:moved toURL:file error:NULL] &&
+           [[note existingFileURL].path isEqualToString:file.path], @"The file is available again after it is moved back.");
+    [manager removeItemAtURL:root error:NULL];
+    puts("PASS locating a saved note's file");
+}
+
 static void TestRestoredFileRefresh(void) {
     NSString *directory = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSURL *root = [NSURL fileURLWithPath:directory isDirectory:YES];
@@ -4339,6 +4373,7 @@ int main(void) {
         TestReopenFileAlreadyOpen();
         TestSavedFileConflicts();
         TestSaveAsOpenNote();
+        TestExistingFileURL();
         TestRestoredFileRefresh();
         TestFileTextFormatRoundTrip();
         TestPinnedNotes();

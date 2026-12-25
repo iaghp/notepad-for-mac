@@ -207,6 +207,13 @@ static NSString *NPDecodeFileContents(NSData *contents, NSStringEncoding *encodi
     return NPDecodeFileContents(contents, NULL, NULL);
 }
 
+- (NSURL *)existingFileURL {
+    if (!self.filePath) return nil;
+    BOOL directory = NO;
+    if (![NSFileManager.defaultManager fileExistsAtPath:self.filePath isDirectory:&directory] || directory) return nil;
+    return [NSURL fileURLWithPath:self.filePath isDirectory:NO];
+}
+
 - (void)adoptFileTextFormatIfNeededFromContents:(NSData *)contents {
     if (self.fileTextOptions) return;
     NSStringEncoding encoding;

@@ -110,6 +110,8 @@ Notepad saves drafts even when automatic tab restore is off. Use **File → Rest
 
 If the file is already open, **⇧⌘T** recovers any unsaved edits from the closed tab as a separate untitled draft. If the closed tab had no edits, Notepad selects the existing tab.
 
+To find the current note’s file, choose **File → Reveal in Finder**. This doesn’t save the note, so any unsaved edits stay in its draft. The command is unavailable for untitled drafts and for files that have been moved or deleted. You can assign it a shortcut in **Notepad → Settings → Shortcuts**.
+
 ## Install from the source ZIP
 
 1. On the repository’s main page, click the green **Code** button and choose **Download ZIP**.
