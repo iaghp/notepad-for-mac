@@ -24,12 +24,18 @@ NSString *NPSuggestedFilename(NSString *text, NSString *extension) {
         if (trimmed.length) [parts addObject:trimmed];
     }
     NSString *name = [[parts componentsJoinedByString:@"-"] stringByTrimmingCharactersInSet:edges];
-    if ([@[@"txt", @"md", @"markdown"] containsObject:name.pathExtension.lowercaseString]) {
+    NSArray<NSString *> *noteExtensions = @[@"txt", @"md", @"markdown"];
+    // Remove the extension first so the length limit can't cut it in half.
+    if ([noteExtensions containsObject:name.pathExtension.lowercaseString]) {
         name = name.stringByDeletingPathExtension;
     }
     if (name.length > NPSuggestedNameLimit) {
         name = [name substringToIndex:[name rangeOfComposedCharacterSequenceAtIndex:NPSuggestedNameLimit].location];
     }
     name = [name stringByTrimmingCharactersInSet:edges];
+    // Shortening or trimming the title can expose another note extension.
+    while ([noteExtensions containsObject:name.pathExtension.lowercaseString]) {
+        name = [name.stringByDeletingPathExtension stringByTrimmingCharactersInSet:edges];
+    }
     return [NSString stringWithFormat:@"%@.%@", name.length ? name : @"Untitled", extension];
 }
