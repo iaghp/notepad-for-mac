@@ -149,7 +149,8 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
             return item && [NSApp sendAction:item.action to:item.target from:item];
         }]];
     }
-    self.selectButton.accessibilityCustomActions = actions;
+    // VoiceOver ignores custom actions set on the button itself.
+    self.selectButton.cell.accessibilityCustomActions = actions;
     self.selected = selected;
     [self updateAccessibilityState];
     [self updateFace];
