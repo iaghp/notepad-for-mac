@@ -78,6 +78,7 @@ Thanks to the people who helped improve Notepad.
 - H N Lakshmi Narasimha ([@hnln9063](https://github.com/hnln9063)) fixed [Save As conflicts](https://github.com/kudala-bharani/notepad-for-mac/pull/165) and the [`1)` list shortcut](https://github.com/kudala-bharani/notepad-for-mac/pull/166), and reported issues with draft recovery, list numbering, and task markers.
 - ILIA ([@iaghp](https://github.com/iaghp)) added [Reveal in Finder](https://github.com/kudala-bharani/notepad-for-mac/pull/175), [folder names for matching filenames in All Tabs](https://github.com/kudala-bharani/notepad-for-mac/pull/176), and an optional [word and character count](https://github.com/kudala-bharani/notepad-for-mac/pull/177).
   In 1.8.8, ILIA also contributed [filename suggestions](https://github.com/kudala-bharani/notepad-for-mac/pull/180), [tab duplication](https://github.com/kudala-bharani/notepad-for-mac/pull/181), [exporting all open notes](https://github.com/kudala-bharani/notepad-for-mac/pull/182), [line numbers](https://github.com/kudala-bharani/notepad-for-mac/pull/183), and [VoiceOver support and keyboard reordering for tabs](https://github.com/kudala-bharani/notepad-for-mac/pull/184).
+  In 1.8.9, ILIA restored [tab actions in VoiceOver](https://github.com/kudala-bharani/notepad-for-mac/pull/187) and reported the incorrect message after closing a tab.
 
 OpenAI’s coding assistant helped build [Notepad Dev](https://github.com/kudala-bharani/notepad-for-mac/pull/145) and write regression tests for draft storage.
 
