@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 
+NSAccessibilityCustomAction *NPTabCloseAccessibilityAction(NSButton *closeButton);
+
 NSRect NPTabCloseButtonRect(NSRect bounds, BOOL pinned, BOOL compact);
 
 BOOL NPTabRevealContainsPoint(NSPoint point, NSRect windowBounds, NSRect revealRect,

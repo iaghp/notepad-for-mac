@@ -106,11 +106,16 @@ static void Expect(BOOL condition, NSString *message) {
 @property (nonatomic) BOOL reducedMotion;
 @property (nonatomic) NSUInteger tabClicks;
 - (void)recordTabClick:(NSButton *)button;
+- (void)closeTestTab:(NSButton *)button;
 @end
 
 @implementation MotionTestTabStrip
 - (BOOL)usesReducedTabMotion { return self.reducedMotion; }
 - (void)recordTabClick:(NSButton *)button { self.tabClicks++; }
+- (void)closeTestTab:(NSButton *)button {
+    self.tabClicks++;
+    [button.superview removeFromSuperview];
+}
 @end
 
 @interface CheckboxCursorTestEditor : NPLiveEditor
@@ -4267,6 +4272,48 @@ static NSPoint TabCenterInWindow(NSView *tab) {
     return [tab convertPoint:NSMakePoint(NSMidX(tab.bounds), NSMidY(tab.bounds)) toView:nil];
 }
 
+static void TestTabCloseAccessibilityAction(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 640, 360)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    MotionTestTabStrip *strip = [[MotionTestTabStrip alloc] initWithNewTabButton:[NSButton new]];
+    [window.contentView addSubview:strip];
+    NSView *tab = AddTestTab(strip.tabDocument, @"Groceries");
+    NSButton *close = [NSButton buttonWithTitle:@"" target:strip action:@selector(closeTestTab:)];
+    close.hidden = YES;
+    close.accessibilityLabel = @"Close Groceries";
+    [tab addSubview:close];
+    NSAccessibilityCustomAction *action = NPTabCloseAccessibilityAction(close);
+    close.enabled = NO;
+    Expect(!action.handler(), @"A disabled close button rejects the accessibility request.");
+    close.enabled = YES;
+    Expect([action.name isEqualToString:@"Close Groceries"] && action.handler(),
+           @"VoiceOver can close a tab without hovering over its close button.");
+    Expect(tab.window == window && strip.tabClicks == 0,
+           @"The tab stays accessible until the Close action has returned.");
+
+    NSView *other = AddTestTab(strip.tabDocument, @"Other");
+    NSButton *otherClose = [NSButton buttonWithTitle:@"" target:strip action:@selector(closeTestTab:)];
+    otherClose.accessibilityLabel = @"Close Other";
+    [other addSubview:otherClose];
+    NSAccessibilityCustomAction *stale = NPTabCloseAccessibilityAction(otherClose);
+    Expect(stale.handler(), @"An attached tab accepts a Close request.");
+    [other removeFromSuperview];
+    NSView *replacement = AddTestTab(strip.tabDocument, @"Other");
+
+    __block BOOL drained = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{ drained = YES; });
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
+    while (!drained && deadline.timeIntervalSinceNow > 0) {
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    }
+    Expect(drained && !tab.superview && strip.tabClicks == 1 && replacement.window == window,
+           @"Only the original tab closes. A request for a removed tab is discarded.");
+    Expect(!action.handler() && !stale.handler(), @"Detached tabs reject further Close actions.");
+    [window close];
+    puts("PASS tab accessibility close action");
+}
+
 static void TestTabHover(void) {
     TabHoverTestWindow *window = [[TabHoverTestWindow alloc] initWithContentRect:NSMakeRect(0, 0, 330, 350)
         styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
@@ -4911,6 +4958,7 @@ int main(void) {
         TestNoteSearchLayout();
         TestTabOrderRoundTrip();
         TestTabOrderSteps();
+        TestTabCloseAccessibilityAction();
         TestTabHover();
         TestTabDragMotion();
         TestPinnedTabStripLayout();
