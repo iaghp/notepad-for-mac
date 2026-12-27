@@ -24,6 +24,28 @@ NSAccessibilityCustomAction *NPTabCloseAccessibilityAction(NSButton *closeButton
     }];
 }
 
+static BOOL CanSendTabDuplicate(NSButton *button, NSMenuItem *item) {
+    return button.window && button.enabled && item.menu && item.menu == button.menu &&
+           item.enabled && !item.hidden && item.action && [item.target respondsToSelector:item.action];
+}
+
+NSAccessibilityCustomAction *NPTabDuplicateAccessibilityAction(NSButton *tabButton, NSMenuItem *duplicateItem) {
+    __weak NSButton *weakButton = tabButton;
+    __weak NSMenuItem *weakItem = duplicateItem;
+    return [[NSAccessibilityCustomAction alloc] initWithName:duplicateItem.title handler:^BOOL {
+        NSButton *button = weakButton;
+        NSMenuItem *item = weakItem;
+        if (!CanSendTabDuplicate(button, item)) return NO;
+
+        // Selecting the copy moves focus and rebuilds the tab actions. Let AppKit
+        // acknowledge the request first, then use the original tab's menu item.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (CanSendTabDuplicate(button, item)) [NSApp sendAction:item.action to:item.target from:item];
+        });
+        return YES;
+    }];
+}
+
 NSRect NPTabCloseButtonRect(NSRect bounds, BOOL pinned, BOOL compact) {
     CGFloat preferredWidth = compact ? 16 : (pinned ? 23 : 30);
     CGFloat width = MIN(NSWidth(bounds), preferredWidth);

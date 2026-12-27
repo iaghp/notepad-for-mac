@@ -1,6 +1,7 @@
 #import <AppKit/AppKit.h>
 
 NSAccessibilityCustomAction *NPTabCloseAccessibilityAction(NSButton *closeButton);
+NSAccessibilityCustomAction *NPTabDuplicateAccessibilityAction(NSButton *tabButton, NSMenuItem *duplicateItem);
 
 NSRect NPTabCloseButtonRect(NSRect bounds, BOOL pinned, BOOL compact);
 
