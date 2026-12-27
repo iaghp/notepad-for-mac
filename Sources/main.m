@@ -136,12 +136,8 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
     // The tooltip repeats the title, and VoiceOver would read it as help.
     self.selectButton.accessibilityHelp = @"";
     self.closeButton.accessibilityLabel = [NSString stringWithFormat:@"Close %@", title];
-    __weak NSButton *close = self.closeButton;
-    NSMutableArray<NSAccessibilityCustomAction *> *actions = [NSMutableArray arrayWithObject:[[NSAccessibilityCustomAction alloc]
-        initWithName:self.closeButton.accessibilityLabel handler:^BOOL {
-            NSButton *button = close;
-            return button && [button sendAction:button.action to:button.target];
-        }]];
+    NSMutableArray<NSAccessibilityCustomAction *> *actions =
+        [NSMutableArray arrayWithObject:NPTabCloseAccessibilityAction(self.closeButton)];
     for (NSMenuItem *menuItem in self.menu.itemArray) {
         __weak NSMenuItem *weakItem = menuItem;
         [actions addObject:[[NSAccessibilityCustomAction alloc] initWithName:menuItem.title handler:^BOOL {

@@ -5,6 +5,25 @@
 #import <QuartzCore/CATransaction.h>
 #import <QuartzCore/CAMediaTimingFunction.h>
 
+static BOOL CanSendTabClose(NSButton *button) {
+    return button.window && button.enabled && button.action && [button.target respondsToSelector:button.action];
+}
+
+NSAccessibilityCustomAction *NPTabCloseAccessibilityAction(NSButton *closeButton) {
+    __weak NSButton *weakButton = closeButton;
+    return [[NSAccessibilityCustomAction alloc] initWithName:closeButton.accessibilityLabel handler:^BOOL {
+        NSButton *button = weakButton;
+        if (!CanSendTabClose(button)) return NO;
+
+        // Removing the tab during this callback invalidates VoiceOver's action target.
+        // Let AppKit return the result first, then close only if the tab is still attached.
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (CanSendTabClose(button)) [button sendAction:button.action to:button.target];
+        });
+        return YES;
+    }];
+}
+
 NSRect NPTabCloseButtonRect(NSRect bounds, BOOL pinned, BOOL compact) {
     CGFloat preferredWidth = compact ? 16 : (pinned ? 23 : 30);
     CGFloat width = MIN(NSWidth(bounds), preferredWidth);
