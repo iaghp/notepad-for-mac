@@ -105,6 +105,8 @@ static void Expect(BOOL condition, NSString *message) {
 @interface MotionTestTabStrip : NPTabStrip
 @property (nonatomic) BOOL reducedMotion;
 @property (nonatomic) NSUInteger tabClicks;
+@property (nonatomic, weak) NSMenuItem *lastDuplicateItem;
+- (void)duplicateTestTab:(NSMenuItem *)item;
 - (void)recordTabClick:(NSButton *)button;
 - (void)closeTestTab:(NSButton *)button;
 @end
@@ -112,6 +114,10 @@ static void Expect(BOOL condition, NSString *message) {
 @implementation MotionTestTabStrip
 - (BOOL)usesReducedTabMotion { return self.reducedMotion; }
 - (void)recordTabClick:(NSButton *)button { self.tabClicks++; }
+- (void)duplicateTestTab:(NSMenuItem *)item {
+    self.tabClicks++;
+    self.lastDuplicateItem = item;
+}
 - (void)closeTestTab:(NSButton *)button {
     self.tabClicks++;
     [button.superview removeFromSuperview];
@@ -4272,6 +4278,16 @@ static NSPoint TabCenterInWindow(NSView *tab) {
     return [tab convertPoint:NSMakePoint(NSMidX(tab.bounds), NSMidY(tab.bounds)) toView:nil];
 }
 
+static void DrainTabAccessibilityActions(void) {
+    __block BOOL drained = NO;
+    dispatch_async(dispatch_get_main_queue(), ^{ drained = YES; });
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
+    while (!drained && deadline.timeIntervalSinceNow > 0) {
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    }
+    Expect(drained, @"The main queue delivered pending tab actions.");
+}
+
 static void TestTabCloseAccessibilityAction(void) {
     NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 640, 360)
         styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
@@ -4301,17 +4317,52 @@ static void TestTabCloseAccessibilityAction(void) {
     [other removeFromSuperview];
     NSView *replacement = AddTestTab(strip.tabDocument, @"Other");
 
-    __block BOOL drained = NO;
-    dispatch_async(dispatch_get_main_queue(), ^{ drained = YES; });
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
-    while (!drained && deadline.timeIntervalSinceNow > 0) {
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
-    }
-    Expect(drained && !tab.superview && strip.tabClicks == 1 && replacement.window == window,
+    DrainTabAccessibilityActions();
+    Expect(!tab.superview && strip.tabClicks == 1 && replacement.window == window,
            @"Only the original tab closes. A request for a removed tab is discarded.");
     Expect(!action.handler() && !stale.handler(), @"Detached tabs reject further Close actions.");
     [window close];
     puts("PASS tab accessibility close action");
+}
+
+static void TestTabDuplicateAccessibilityAction(void) {
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 640, 360)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    MotionTestTabStrip *strip = [[MotionTestTabStrip alloc] initWithNewTabButton:[NSButton new]];
+    [window.contentView addSubview:strip];
+    NSView *tab = AddTestTab(strip.tabDocument, @"Groceries");
+    NSButton *button = [NSButton new];
+    [tab addSubview:button];
+    NSMenu *menu = [NSMenu new];
+    NSMenuItem *item = [menu addItemWithTitle:@"Duplicate Tab" action:@selector(duplicateTestTab:) keyEquivalent:@""];
+    item.target = strip;
+    button.menu = menu;
+    NSAccessibilityCustomAction *action = NPTabDuplicateAccessibilityAction(button, item);
+
+    Expect([action.name isEqualToString:item.title] && action.handler(), @"Accept the Duplicate Tab action.");
+    Expect(strip.tabClicks == 0, @"Return the accessibility result before the copy takes focus.");
+    DrainTabAccessibilityActions();
+    Expect(strip.tabClicks == 1 && strip.lastDuplicateItem == item, @"Dispatch the original menu item exactly once.");
+
+    item.enabled = NO;
+    Expect(!action.handler(), @"A disabled Duplicate Tab action is unavailable.");
+    item.enabled = YES;
+    item.hidden = YES;
+    Expect(!action.handler(), @"A hidden Duplicate Tab action is unavailable.");
+    item.hidden = NO;
+    Expect(action.handler(), @"Queue a duplicate before the menu changes.");
+    button.menu = nil;
+    DrainTabAccessibilityActions();
+    Expect(strip.tabClicks == 1 && !action.handler(), @"A removed menu item cannot duplicate a note.");
+
+    button.menu = menu;
+    Expect(action.handler(), @"Queue a duplicate before the tab closes.");
+    [tab removeFromSuperview];
+    DrainTabAccessibilityActions();
+    Expect(strip.tabClicks == 1 && !action.handler(), @"A detached tab cannot deliver a pending duplicate request.");
+    [window close];
+    puts("PASS tab accessibility duplicate action");
 }
 
 static void TestTabHover(void) {
@@ -4959,6 +5010,7 @@ int main(void) {
         TestTabOrderRoundTrip();
         TestTabOrderSteps();
         TestTabCloseAccessibilityAction();
+        TestTabDuplicateAccessibilityAction();
         TestTabHover();
         TestTabDragMotion();
         TestPinnedTabStripLayout();

@@ -139,6 +139,10 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
     NSMutableArray<NSAccessibilityCustomAction *> *actions =
         [NSMutableArray arrayWithObject:NPTabCloseAccessibilityAction(self.closeButton)];
     for (NSMenuItem *menuItem in self.menu.itemArray) {
+        if (menuItem == self.duplicateActionItem) {
+            [actions addObject:NPTabDuplicateAccessibilityAction(self.selectButton, menuItem)];
+            continue;
+        }
         __weak NSMenuItem *weakItem = menuItem;
         [actions addObject:[[NSAccessibilityCustomAction alloc] initWithName:menuItem.title handler:^BOOL {
             NSMenuItem *item = weakItem;
