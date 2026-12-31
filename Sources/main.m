@@ -283,6 +283,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic, strong) NSMenuItem *formatMenuItem;
 @property (nonatomic, strong) NSMenuItem *formatDivider;
 @property (nonatomic, strong) NSMenuItem *taskDivider;
+@property (nonatomic, strong) NSMenuItem *markdownCopyItem;
 @property (nonatomic, strong) NSMenuItem *pasteMarkdownItem;
 @property (nonatomic) NPTheme theme;
 @property (nonatomic) CGFloat editorTransparency;
@@ -360,6 +361,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 - (void)toggleNotePin:(NSMenuItem *)sender;
 - (void)duplicateTab:(NSMenuItem *)sender;
 - (void)changeTextSize:(NSMenuItem *)sender;
+- (void)copyMarkdown:(id)sender;
 - (void)pasteMarkdown:(id)sender;
 @end
 
@@ -511,6 +513,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [edit addItem:NSMenuItem.separatorItem];
     [edit addItem:ShortcutMenuItem(@"cut", @"Cut", @selector(cut:), nil)];
     [edit addItem:ShortcutMenuItem(@"copy", @"Copy", @selector(copy:), nil)];
+    self.markdownCopyItem = ShortcutMenuItem(@"copy-markdown", @"Copy as Markdown", @selector(copyMarkdown:), self);
+    [edit addItem:self.markdownCopyItem];
     [edit addItem:ShortcutMenuItem(@"paste", @"Paste", @selector(paste:), nil)];
     self.pasteMarkdownItem = ShortcutMenuItem(@"paste-markdown", @"Paste as Markdown", @selector(pasteMarkdown:), self);
     [edit addItem:self.pasteMarkdownItem];
@@ -719,6 +723,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)updateFormattingMenus {
+    self.markdownCopyItem.hidden = !self.markdownEnabled;
     self.pasteMarkdownItem.hidden = !self.markdownEnabled;
     self.formatMenuItem.hidden = !self.markdownEnabled && !self.checkboxesEnabled;
     self.formatDivider.hidden = !self.markdownEnabled;
@@ -2285,6 +2290,11 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [[self activeEditor] toggleTaskAtSelection];
 }
 
+- (void)copyMarkdown:(id)sender {
+    if (!self.markdownEnabled) return;
+    [[self activeEditor] copyAsMarkdown:sender];
+}
+
 - (void)pasteMarkdown:(id)sender {
     if (!self.markdownEnabled) return;
     NPLiveEditor *editor = [self activeEditor];
@@ -2315,7 +2325,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (item.action == @selector(saveFile:) || item.action == @selector(saveFileAs:)) return self.visibleNote != nil;
     if (item.action == @selector(exportNotes:)) return self.exportsNotes && self.session.notes.count > 0;
     if (item.action == @selector(revealInFinder:)) return [self.visibleNote existingFileURL] != nil;
-    if (item.action == @selector(formatInline:)) return self.markdownEnabled && [self activeEditor].selectedRange.length > 0;
+    if (item.action == @selector(formatInline:) || item.action == @selector(copyMarkdown:)) {
+        return self.markdownEnabled && [self activeEditor].selectedRange.length > 0;
+    }
     if (item.action == @selector(formatBlock:)) return self.markdownEnabled && [self activeEditor] != nil;
     if (item.action == @selector(toggleTask:)) return self.checkboxesEnabled && [[self activeEditor] hasTaskAtSelection];
     if (item.action == @selector(changeTextSize:)) {

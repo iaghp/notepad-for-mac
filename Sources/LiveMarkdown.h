@@ -28,6 +28,7 @@ NSString *NPEncodeMarkdownWithOptions(NSAttributedString *text, NPBlockStyle tra
                                       NPMarkdownTextMode mode);
 NSString *NPEncodeMarkdownPreservingSource(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
                                             NPMarkdownTextMode mode, NSString * _Nullable originalSource);
+NSString *NPEncodeMarkdownSelection(NSAttributedString *text, NSRange selection, NPMarkdownTextMode mode);
 NPInlineMatch * _Nullable NPMarkdownInlineEndingAt(NSString *line, NSUInteger end);
 
 NS_ASSUME_NONNULL_END

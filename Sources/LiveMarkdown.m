@@ -850,3 +850,53 @@ NSString *NPEncodeMarkdownWithListLevel(NSAttributedString *text, NPBlockStyle t
 NSString *NPEncodeMarkdown(NSAttributedString *text, NPBlockStyle trailingBlock) {
     return NPEncodeMarkdownWithListLevel(text, trailingBlock, 0);
 }
+
+NSString *NPEncodeMarkdownSelection(NSAttributedString *text, NSRange selection, NPMarkdownTextMode mode) {
+    NSString *source = text.string;
+    NSUInteger end = NSMaxRange(selection);
+    NSUInteger firstStart;
+    NSUInteger firstEnd;
+    NSUInteger firstContentEnd;
+    [source getLineStart:&firstStart end:&firstEnd contentsEnd:&firstContentEnd forRange:NSMakeRange(selection.location, 0)];
+    BOOL startsInsideLine = selection.location > firstStart;
+    BOOL isPhrase = end <= firstContentEnd && (startsInsideLine || end < firstContentEnd);
+    NPBlockStyle firstStyle = [[text attribute:NPBlockStyleAttribute atIndex:selection.location effectiveRange:NULL] integerValue];
+    if (isPhrase && firstStyle == NPBlockCode) return [source substringWithRange:selection];
+
+    NSMutableAttributedString *selected = [[text attributedSubstringFromRange:selection] mutableCopy];
+    NPListCounter numbers[9] = {0};
+    NSUInteger parents[9];
+    NSUInteger depth = 0;
+    NSUInteger position = 0;
+    // Start at the top so numbered items keep the numbers shown in the note.
+    while (position < end) {
+        NSUInteger next;
+        NSUInteger contentEnd;
+        [source getLineStart:NULL end:&next contentsEnd:&contentEnd forRange:NSMakeRange(position, 0)];
+        NPBlockStyle style = [[text attribute:NPBlockStyleAttribute atIndex:position effectiveRange:NULL] integerValue];
+        NSUInteger level = NPListLevelAt(text, position);
+        NPAppendEncodedBlock(nil, style, numbers, level, NPListMarkerAt(text, position));
+        if (position >= selection.location) {
+            NSRange line = NSMakeRange(position - selection.location, MIN(next, end) - position);
+            if (NPIsListBlock(style)) {
+                // Items whose parent wasn't selected move left, or their indentation would read as code.
+                while (depth && parents[depth - 1] >= level) depth--;
+                [selected addAttribute:NPListLevelAttribute value:@(depth) range:line];
+                parents[depth++] = level;
+                if (style == NPBlockNumbered) {
+                    NSString *marker = [NSString stringWithFormat:@"%lu%@", (unsigned long)numbers[level].next - 1,
+                                        numbers[level].parenthesis ? @")" : @"."];
+                    [selected addAttribute:NPListMarkerAttribute value:marker range:line];
+                }
+            } else if (contentEnd > position) {
+                depth = 0;
+            }
+        }
+        position = next;
+    }
+    if ((startsInsideLine || isPhrase) && firstStyle != NPBlockCode) {
+        NSRange first = NSMakeRange(0, MIN(firstEnd, end) - selection.location);
+        [selected removeAttribute:NPBlockStyleAttribute range:first];
+    }
+    return NPEncodeMarkdownWithOptions(selected, NPBlockBody, 0, mode);
+}
