@@ -547,8 +547,9 @@ static void CopyListMarker(NSAttributedString *source, NSUInteger position,
         if (next) [replacement addAttribute:NPInlineStyleAttribute value:@(next) range:range];
         else [replacement removeAttribute:NPInlineStyleAttribute range:range];
     }];
+    NSString *name = style == NPInlineBold ? @"Bold" : style == NPInlineStrike ? @"Strikethrough" : @"Italic";
     [self replaceRange:selection withAttributedText:replacement trailingBlock:self.trailingBlock
-              selection:selection actionName:style == NPInlineBold ? @"Bold" : @"Italic"];
+              selection:selection actionName:name];
 }
 
 - (BOOL)changeListLevelBy:(NSInteger)delta {
