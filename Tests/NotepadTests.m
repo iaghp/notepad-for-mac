@@ -3598,6 +3598,27 @@ static void TestNarrowAppearanceSettings(void) {
     puts("PASS narrow Appearance layout");
 }
 
+static NSButton *ButtonWithTitle(NSView *view, NSString *title) {
+    if ([view isKindOfClass:NSButton.class] && [((NSButton *)view).title isEqualToString:title]) return (NSButton *)view;
+    for (NSView *subview in view.subviews) {
+        NSButton *button = ButtonWithTitle(subview, title);
+        if (button) return button;
+    }
+    return nil;
+}
+
+static void AnswerSheet(NSWindow *window, NSButton *control, NSString *answer) {
+    [control sendAction:control.action to:control.target];
+    NSButton *button = ButtonWithTitle(window.attachedSheet.contentView, answer);
+    Expect(button != nil, [NSString stringWithFormat:@"The sheet offers %@.", answer]);
+    [button performClick:nil];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+    while (window.attachedSheet && deadline.timeIntervalSinceNow > 0) {
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
+    Expect(!window.attachedSheet, @"Answering closes the sheet.");
+}
+
 static void TestKeyboardShortcuts(void) {
     NSString *suite = [@"org.example.notepad.shortcut-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -3657,6 +3678,17 @@ static void TestKeyboardShortcuts(void) {
     [reset sendAction:reset.action to:reset.target];
     Expect(!NPShortcutIsCustomized(newTab, defaults) && [((NSButton *)recorder).title containsString:@"⌘T"],
            @"Resetting the row restores the saved binding and displayed shortcut.");
+
+    NSButton *resetAll = (NSButton *)SettingsControlInView(settings.view, @"NotepadResetAllShortcuts");
+    Expect(!resetAll.enabled, @"Reset All is unavailable when nothing is customized.");
+    Expect(NPSetShortcut(newTab, @"j", modifiers, defaults, &problem) && NPSetShortcut(find, @"k", modifiers, defaults, &problem) &&
+           resetAll.enabled, @"Customize two shortcuts.");
+    AnswerSheet(window, resetAll, @"Cancel");
+    Expect(NPShortcutIsCustomized(newTab, defaults) && NPShortcutIsCustomized(find, defaults) && resetAll.enabled &&
+           [((NSButton *)recorder).title containsString:@"J"], @"Canceling keeps the saved and displayed shortcuts.");
+    AnswerSheet(window, resetAll, @"Reset All Shortcuts");
+    Expect(!NPShortcutIsCustomized(newTab, defaults) && !NPShortcutIsCustomized(find, defaults) && !resetAll.enabled &&
+           [((NSButton *)recorder).title containsString:@"⌘T"], @"Confirming restores every shortcut and updates Settings.");
     [window close];
     [defaults removePersistentDomainForName:suite];
     puts("PASS keyboard shortcut defaults, conflicts, persistence, reset, and settings");
