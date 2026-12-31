@@ -5,64 +5,79 @@
 <h1 align="center">Notepad for Mac</h1>
 
 <p align="center">
-  A lightweight, open-source Windows Notepad alternative for macOS.<br>
-  Open a tab, jot something down, and quit. Your drafts come back when you do.
+  A native plain-text editor for macOS. Open a tab, jot something down, and quit.<br>
+  Your drafts come back when you do, even if you never named a file.
 </p>
 
 <p align="center">
   <a href="https://github.com/kudala-bharani/notepad-for-mac/releases/download/v1.8.9-preview/Notepad-1.8.9.dmg"><strong>Download for Mac</strong></a>
   · <a href="https://kudala-bharani.github.io/notepad/">Website</a>
   · <a href="docs/guide.md">User guide</a>
-  · <a href="#make-your-first-contribution">Contribute</a>
+  · <a href="#build-and-contribute">Build from source</a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/kudala-bharani/notepad-for-mac/actions/workflows/macos.yml"><img src="https://github.com/kudala-bharani/notepad-for-mac/actions/workflows/macos.yml/badge.svg?branch=main" alt="macOS build and tests"></a>
-  <a href="#install"><img src="https://img.shields.io/badge/macOS-13%2B-343434" alt="macOS 13 or later"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-343434" alt="MIT license"></a>
-</p>
+![Adding a launch checklist to the Lunar Office tab, quitting Notepad and reopening the restored draft](docs/preview.webp)
 
-<p align="center">
-  <img src="docs/notepad-dark.png" width="760" alt="Notepad in dark mode with four tabs open and a note about accidentally opening 47 tabs.">
-</p>
+[View the dark mode screenshot](docs/notepad-dark.png) · [Keyboard shortcuts](docs/guide.md#keyboard-shortcuts) · [How I built Notepad](https://bharani-kudala.me/projects/notepad-for-mac/)
 
 I missed Windows Notepad when I switched to a Mac. I wanted somewhere to put a thought without having to name a file or decide where to save it. So I built Notepad.
 
-Start with plain text. When you want more, press **⌘,** and choose what to turn on.
-
-- **Organize notes** with a [sidebar, pinned tabs, and search across notes](docs/guide.md#tabs--drafts).
-- **Write and plan** with [live Markdown](docs/guide.md#writing-and-formatting), [checklists](docs/guide.md#editing), or a [Kanban board](docs/guide.md#kanban-board).
-- **Make it yours** with [fonts, themes, transparency](docs/guide.md#appearance), and [custom keyboard shortcuts](docs/guide.md#keyboard-shortcuts).
-
 ## Install
 
-[Download the 1.8.9 preview](https://github.com/kudala-bharani/notepad-for-mac/releases/tag/v1.8.9-preview) for macOS 13 Ventura or later. The same signed and notarized disk image works on Apple silicon and Intel Macs.
+[Download the 1.8.9 preview](https://github.com/kudala-bharani/notepad-for-mac/releases/tag/v1.8.9-preview) for **macOS 13 Ventura or later**. The signed and notarized disk image works on Apple silicon and Intel Macs.
 
 Open the `.dmg` and drag **Notepad** into **Applications**. For future versions, choose **Notepad → Check for Updates…**.
 
 [Installation help](INSTALL.txt) · [Install from the source ZIP](docs/guide.md#install-from-the-source-zip) · [Update an existing copy](docs/guide.md#updates)
 
-## Make your first contribution
+## Try it with two drafts
 
-Try this in the [downloaded app](#install). Write two sample notes in separate tabs, quit with **⌘Q**, and reopen Notepad. With the default settings, both drafts should return. If one is missing, [report what happened](https://github.com/kudala-bharani/notepad-for-mac/issues/new?template=bug_report.yml) with your macOS version and steps. Keep personal notes out of screenshots.
+1. On first launch, choose **Start Writing** and type `Weekend plans`.
+2. Press **⌘T**, type `Find a quiet café`, then quit with **⌘Q**. Leave both tabs unsaved.
+3. Reopen Notepad. With the default settings, both notes return with the café note selected. Close it with **⌘W** and bring it back with **⇧⌘T**.
 
-Want to work on the code? Look for a [good first issue](https://github.com/kudala-bharani/notepad-for-mac/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) or [browse all open issues](https://github.com/kudala-bharani/notepad-for-mac/issues). If nothing fits, a documentation fix or a [feature proposal](https://github.com/kudala-bharani/notepad-for-mac/issues/new?template=feature_request.yml) is welcome too.
-
-### Build and contribute
-
-From a checkout on your Mac, run one command to build and open **Notepad Dev** with sample notes.
-
-```bash
-./scripts/dev.sh
-```
-
-The developer app keeps separate drafts, Kanban cards, and settings. It runs from the checkout without a paid Apple developer account. Use sample files when testing Save.
-
-[Set up your fork](CONTRIBUTING.md#set-up) · [Find the relevant source files](CONTRIBUTING.md#project-structure) · [Run the tests](CONTRIBUTING.md#test-a-change) · [Send a pull request](CONTRIBUTING.md#send-a-pull-request)
+Press **⌘,** to turn on [live Markdown](docs/guide.md#writing-and-formatting), [checklists](docs/guide.md#editing), or a [Kanban board](docs/guide.md#kanban-board). You can also [pin tabs, move them to a sidebar, and search across notes](docs/guide.md#tabs--drafts), or [change the font and theme](docs/guide.md#appearance).
 
 ## Drafts and files
 
-Press **⌘S** to save a standalone file. Notepad keeps open tabs locally in `~/Library/Application Support/com.kudala.notepad/session.json` and the board in `kanban.json`. [Learn how to restore drafts and closed tabs](docs/guide.md#drafts-and-files).
+**⌘S** writes a standalone file. Choose `.txt` for the visible text or `.md` to keep supported Markdown formatting. Edits to an existing file stay in your draft until you save.
+
+Notepad stores your drafts in `~/Library/Application Support/com.kudala.notepad/session.json` and your Kanban board in `kanban.json` in the same folder. Even with automatic restore off, Notepad saves drafts. Choose **File → Restore Saved Tabs** to [bring them back](docs/guide.md#drafts-and-files).
+
+### How draft recovery works
+
+```mermaid
+flowchart LR
+    tabs["SwiftUI tabs and sidebar"] --> app["App controller"]
+    editor["AppKit text editor"] --> app
+    app --> session["Notes and tab order"]
+    session -->|Autosave| archive["session.json"]
+    archive -->|Restore| session
+    app -->|Save| file["Text or Markdown file"]
+```
+
+The [Objective-C app controller](Sources/main.m) starts a 350 ms timer on the first edit. Further keystrokes share that timer, so continuous typing still triggers a save. The [session store](Sources/SessionStore.m) writes the whole session atomically, keeping the text, formatting, selection, and tab order together. A larger set of open notes means more data to write each time.
+
+A file can change in another editor while its tab is open. Before saving edits back to that file, Notepad checks it against the last snapshot. If the versions differ, you can save a copy, cancel, or replace the file.
+
+## Make your first contribution
+
+If the [two-draft check](#try-it-with-two-drafts) fails, [report what happened](https://github.com/kudala-bharani/notepad-for-mac/issues/new?template=bug_report.yml) with your macOS version and steps. Use sample text in screenshots and keep your session file private.
+
+[Good first issues](https://github.com/kudala-bharani/notepad-for-mac/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22) · [All open issues](https://github.com/kudala-bharani/notepad-for-mac/issues) · [Suggest a feature](https://github.com/kudala-bharani/notepad-for-mac/issues/new?template=feature_request.yml)
+
+### Build and contribute
+
+Use a Mac with Git and Apple’s Command Line Tools or Xcode, including Swift and the macOS 13.3 SDK or later. From the repository root, run the [native tests](Tests/NotepadTests.m) and open **Notepad Dev**.
+
+```bash
+./scripts/test.sh
+./scripts/dev.sh
+```
+
+The first app build downloads and verifies Sparkle, then signs the app locally. You can run it without an Apple developer account. Notepad Dev starts with sample notes and keeps its own drafts, board, and settings. Use sample files when testing Save because it writes to the files you open.
+
+[Set up your fork](CONTRIBUTING.md#set-up) · [Find source files](CONTRIBUTING.md#project-structure) · [Test a change](CONTRIBUTING.md#test-a-change) · [Send a pull request](CONTRIBUTING.md#send-a-pull-request) · [macOS build results](https://github.com/kudala-bharani/notepad-for-mac/actions/workflows/macos.yml)
 
 ## Contributors
 
