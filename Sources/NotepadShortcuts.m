@@ -71,6 +71,7 @@ NSArray<NPShortcut *> *NPShortcuts(void) {
             Shortcut(@"paste", @"Paste", @"Edit", @"v", cmd, YES),
             Shortcut(@"paste-markdown", @"Paste as Markdown", @"Edit", @"v", cmd | opt | shift, YES),
             Shortcut(@"select-all", @"Select All", @"Edit", @"a", cmd, YES),
+            Shortcut(@"insert-date-time", @"Insert Date and Time", @"Edit", @"", 0, YES),
             Shortcut(@"find", @"Find or Search Across Notes", @"Find", @"f", cmd, YES),
             Shortcut(@"find-current-note", @"Find in Current Note", @"Find", @"f", cmd | shift, YES),
             Shortcut(@"find-next", @"Find Next", @"Find", @"g", cmd, YES),

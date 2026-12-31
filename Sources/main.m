@@ -16,6 +16,7 @@
 #import "SuggestedFilename.h"
 #import "TabStrip.h"
 #import "TextCount.h"
+#import "Timestamp.h"
 #import "WindowCursor.h"
 #import "NotepadChrome-Swift.h"
 #import <QuartzCore/CAAnimation.h>
@@ -299,6 +300,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic) BOOL duplicatesTabs;
 @property (nonatomic, strong) NSMenuItem *pinTabMenuItem;
 @property (nonatomic, strong) NSMenuItem *exportNotesMenuItem;
+@property (nonatomic, strong) NSMenuItem *dateTimeMenuItem;
 @property (nonatomic) BOOL searchAcrossNotes;
 @property (nonatomic, strong) NSMenuItem *currentNoteFindMenuItem;
 @property (nonatomic, strong) NPNoteSearchPopup *noteSearchPopup;
@@ -317,6 +319,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic) BOOL suggestsFilenames;
 @property (nonatomic) BOOL exportsNotes;
 @property (nonatomic) BOOL showsTextCount;
+@property (nonatomic) BOOL insertsDateTime;
 @property (nonatomic, strong) NSTextField *textCountLabel;
 @property (nonatomic, strong) NSLayoutConstraint *textCountAfterWarning;
 @property (nonatomic, strong) NSOperationQueue *textCountQueue;
@@ -357,6 +360,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 - (void)formatBlock:(NSMenuItem *)sender;
 - (void)formatInline:(NSMenuItem *)sender;
 - (void)toggleTask:(id)sender;
+- (void)insertDateTime:(id)sender;
 - (void)toggleNotePin:(NSMenuItem *)sender;
 - (void)duplicateTab:(NSMenuItem *)sender;
 - (void)changeTextSize:(NSMenuItem *)sender;
@@ -515,6 +519,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.pasteMarkdownItem = ShortcutMenuItem(@"paste-markdown", @"Paste as Markdown", @selector(pasteMarkdown:), self);
     [edit addItem:self.pasteMarkdownItem];
     [edit addItem:ShortcutMenuItem(@"select-all", @"Select All", @selector(selectAll:), nil)];
+    self.dateTimeMenuItem = ShortcutMenuItem(@"insert-date-time", @"Insert Date and Time", @selector(insertDateTime:), self);
+    self.dateTimeMenuItem.hidden = !self.insertsDateTime;
+    [edit addItem:self.dateTimeMenuItem];
     [edit addItem:NSMenuItem.separatorItem];
     NSMenu *find = Submenu(edit, @"Find");
     NSMenuItem *showFind = ShortcutMenuItem(@"find", @"Find in Current Note…", @selector(showFind:), self);
@@ -715,6 +722,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.clickablePastedURLs = [defaults boolForKey:NPClickablePastedURLsDefaultsKey];
     self.showsLineNumbers = [defaults boolForKey:NPLineNumbersDefaultsKey];
     self.showsTextCount = [defaults boolForKey:NPTextCountDefaultsKey];
+    self.insertsDateTime = [defaults boolForKey:NPInsertDateTimeDefaultsKey];
     self.kanbanEnabled = [defaults boolForKey:NPKanbanEnabledDefaultsKey];
 }
 
@@ -760,6 +768,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.kanbanMenuItem.hidden = !self.kanbanEnabled;
     self.currentNoteFindMenuItem.hidden = !self.searchAcrossNotes;
     self.exportNotesMenuItem.hidden = !self.exportsNotes;
+    self.dateTimeMenuItem.hidden = !self.insertsDateTime;
     self.pinTabMenuItem.hidden = !self.pinsTabs;
     [self dismissNoteSearch];
     if (self.markdownEnabled != wasMarkdownEnabled || self.checkboxesEnabled != wereCheckboxesEnabled) {
@@ -2293,6 +2302,16 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [editor pasteAsMarkdown:sender];
 }
 
+- (BOOL)canInsertDateTime {
+    NPLiveEditor *editor = [self activeEditor];
+    return self.insertsDateTime && editor && self.window.firstResponder == editor && !editor.hasMarkedText;
+}
+
+- (void)insertDateTime:(id)sender {
+    if (![self canInsertDateTime]) return;
+    [[self activeEditor] insertTimestamp:NPTimestamp(NSDate.date, NSLocale.currentLocale, NSTimeZone.localTimeZone)];
+}
+
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
     if (item.action == @selector(toggleNotePin:)) {
         NPNote *note = item.representedObject ?: self.visibleNote;
@@ -2318,6 +2337,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (item.action == @selector(formatInline:)) return self.markdownEnabled && [self activeEditor].selectedRange.length > 0;
     if (item.action == @selector(formatBlock:)) return self.markdownEnabled && [self activeEditor] != nil;
     if (item.action == @selector(toggleTask:)) return self.checkboxesEnabled && [[self activeEditor] hasTaskAtSelection];
+    if (item.action == @selector(insertDateTime:)) return [self canInsertDateTime];
     if (item.action == @selector(changeTextSize:)) {
         CGFloat requested = item.tag ? self.editorTextSize + item.tag : NPDefaultEditorTextSize();
         return self.editorTextSize != NPConstrainEditorTextSize(requested);

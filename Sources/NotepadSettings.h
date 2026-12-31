@@ -37,6 +37,7 @@ extern NSString *const NPSpellCheckDefaultsKey;
 extern NSString *const NPClickablePastedURLsDefaultsKey;
 extern NSString *const NPLineNumbersDefaultsKey;
 extern NSString *const NPTextCountDefaultsKey;
+extern NSString *const NPInsertDateTimeDefaultsKey;
 extern NSString *const NPKanbanEnabledDefaultsKey;
 
 void NPRegisterSettingsDefaults(NSUserDefaults *defaults);

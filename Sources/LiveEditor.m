@@ -951,6 +951,15 @@ static void CopyListMarker(NSAttributedString *source, NSUInteger position,
               selection:NSMakeRange(selection.location + replacement.length, 0) actionName:@"Paste"];
 }
 
+- (void)insertTimestamp:(NSString *)timestamp {
+    NSRange selection = self.selectedRange;
+    if (selection.location == NSNotFound) return;
+    [self refreshTypingAttributes];
+    NSAttributedString *replacement = [[NSAttributedString alloc] initWithString:timestamp attributes:self.typingAttributes];
+    [self replaceRange:selection withAttributedText:replacement trailingBlock:self.trailingBlock listLevel:self.trailingListLevel
+              selection:NSMakeRange(selection.location + replacement.length, 0) actionName:@"Insert Date and Time"];
+}
+
 - (void)pasteLiteralText:(NSString *)plain {
     if ([plain rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location == NSNotFound) {
         [self refreshTypingAttributes];
