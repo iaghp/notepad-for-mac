@@ -135,6 +135,8 @@ static NSString *NPDecodeFileContents(NSData *contents, NSStringEncoding *encodi
     NSString *line = [[title componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" "];
     line = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
     _customTitle = line.length ? line : nil;
+    // A blank draft can only be pinned while it has a title.
+    if (!self.pinnable) self.pinned = NO;
 }
 
 - (BOOL)isPinnable {

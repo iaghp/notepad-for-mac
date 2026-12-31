@@ -2666,7 +2666,14 @@ static void TestCustomTitles(void) {
     [restored deferOpenNotes];
     Expect(restored.savedNotes.count == 3, @"Saved tabs include a blank draft with a title.");
 
+    blank.pinned = YES;
+    trip.pinned = YES;
+    Expect([session writeToURL:url error:NULL] && [NPSession loadFromURL:url error:NULL].notes[1].pinned,
+           @"A blank draft with a title stays pinned after a relaunch.");
+    blank.customTitle = nil;
     trip.customTitle = @" \n ";
+    Expect(!blank.pinned && trip.pinned, @"Clearing the title unpins a blank draft and leaves other pins alone.");
+    blank.customTitle = @"Groceries";
     Expect(!trip.customTitle && [NPNoteTitle(trip) isEqualToString:@"Travel light"], @"Clearing the title restores the first line.");
 
     NSMutableDictionary *older = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:url]
