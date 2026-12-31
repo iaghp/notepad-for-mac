@@ -2304,7 +2304,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (BOOL)canInsertDateTime {
     NPLiveEditor *editor = [self activeEditor];
-    return self.insertsDateTime && editor && self.window.firstResponder == editor && !editor.hasMarkedText;
+    return self.insertsDateTime && editor && self.window.isKeyWindow && self.window.firstResponder == editor && !editor.hasMarkedText;
 }
 
 - (void)insertDateTime:(id)sender {
