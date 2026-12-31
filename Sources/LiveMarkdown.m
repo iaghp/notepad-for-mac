@@ -663,9 +663,10 @@ static NSUInteger NPAppendEncodedCode(NSMutableString *result, NSAttributedStrin
     return end;
 }
 
+// A selection passes the starts of its cropped lines. They can't open a fence, and its numbered items keep their own markers.
 static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
                                                  NPMarkdownTextMode mode, NSString *originalSource,
-                                                 NSDictionary<NSNumber *, NPMarkdownSourceSpan *> *spans) {
+                                                 NSDictionary<NSNumber *, NPMarkdownSourceSpan *> *spans, NSIndexSet *croppedLines) {
     NSMutableString *result = [NSMutableString string];
     NSString *source = text.string;
     NSUInteger position = 0;
@@ -720,7 +721,8 @@ static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBloc
             position = end;
             continue;
         }
-        if ((style == NPBlockBody || insideFence) && (NPFenceLine(line, &fenceMarker, &fenceLength, NULL) || insideFence)) {
+        BOOL canOpenFence = style == NPBlockBody && ![croppedLines containsIndex:position];
+        if ((canOpenFence || insideFence) && (NPFenceLine(line, &fenceMarker, &fenceLength, NULL) || insideFence)) {
             [result appendString:line];
             for (NSUInteger index = 0; index < 9; index++) numbers[index].next = 0;
         } else if (style == NPBlockCode) {
@@ -729,7 +731,9 @@ static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBloc
             for (NSUInteger index = 0; index < 9; index++) numbers[index].next = 0;
             continue;
         } else {
-            NPAppendEncodedBlock(result, style, numbers, NPListLevelAt(text, position), NPListMarkerAt(text, position));
+            NSUInteger level = NPListLevelAt(text, position);
+            if (croppedLines) numbers[level].next = 0;
+            NPAppendEncodedBlock(result, style, numbers, level, NPListMarkerAt(text, position));
             // With checkboxes off, the task prefix and its contents are visible Markdown source.
             BOOL literal = mode == NPMarkdownLiteralText ||
                            (mode == NPMarkdownLiteralTasks && style == NPBlockBody && NPLiteralTaskLine(line));
@@ -760,7 +764,7 @@ static NSString *NPEncodeMarkdownRestoringSpans(NSAttributedString *text, NPBloc
 
 NSString *NPEncodeMarkdownWithOptions(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel,
                                       NPMarkdownTextMode mode) {
-    return NPEncodeMarkdownRestoringSpans(text, trailingBlock, trailingListLevel, mode, nil, nil);
+    return NPEncodeMarkdownRestoringSpans(text, trailingBlock, trailingListLevel, mode, nil, nil, nil);
 }
 
 static NSArray<NSAttributedString *> *NPMarkdownParagraphs(NSAttributedString *document, NSMutableArray<NSNumber *> *starts) {
@@ -840,7 +844,7 @@ NSString *NPEncodeMarkdownPreservingSource(NSAttributedString *text, NPBlockStyl
         }
         restored[newStart] = span;
     }
-    return NPEncodeMarkdownRestoringSpans(text, trailingBlock, trailingListLevel, mode, originalSource, restored);
+    return NPEncodeMarkdownRestoringSpans(text, trailingBlock, trailingListLevel, mode, originalSource, restored, nil);
 }
 
 NSString *NPEncodeMarkdownWithListLevel(NSAttributedString *text, NPBlockStyle trailingBlock, NSUInteger trailingListLevel) {
@@ -864,6 +868,8 @@ NSString *NPEncodeMarkdownSelection(NSAttributedString *text, NSRange selection,
     if (isPhrase && firstStyle == NPBlockCode) return [source substringWithRange:selection];
 
     NSMutableAttributedString *selected = [[text attributedSubstringFromRange:selection] mutableCopy];
+    NSMutableIndexSet *croppedLines = [NSMutableIndexSet indexSet];
+    if (startsInsideLine || isPhrase) [croppedLines addIndex:0];
     NPListCounter numbers[9] = {0};
     NSUInteger parents[9];
     NSUInteger depth = 0;
@@ -878,6 +884,7 @@ NSString *NPEncodeMarkdownSelection(NSAttributedString *text, NSRange selection,
         NPAppendEncodedBlock(nil, style, numbers, level, NPListMarkerAt(text, position));
         if (position >= selection.location) {
             NSRange line = NSMakeRange(position - selection.location, MIN(next, end) - position);
+            if (contentEnd > end) [croppedLines addIndex:line.location];
             if (NPIsListBlock(style)) {
                 // Items whose parent wasn't selected move left, or their indentation would read as code.
                 while (depth && parents[depth - 1] >= level) depth--;
@@ -898,5 +905,5 @@ NSString *NPEncodeMarkdownSelection(NSAttributedString *text, NSRange selection,
         NSRange first = NSMakeRange(0, MIN(firstEnd, end) - selection.location);
         [selected removeAttribute:NPBlockStyleAttribute range:first];
     }
-    return NPEncodeMarkdownWithOptions(selected, NPBlockBody, 0, mode);
+    return NPEncodeMarkdownRestoringSpans(selected, NPBlockBody, 0, mode, nil, nil, croppedLines);
 }

@@ -1061,6 +1061,8 @@ static void TestCopyAsMarkdown(NPLiveEditor *editor) {
         @[@"Laces\nCoat\nLeave", @"- [ ] Laces\n- [ ] Coat\n- [ ] Leave"],
         @[@"hoes\nLaces", @"hoes\n- [ ] Laces"],
         @[@"Fourth\nInn", @"4. Fourth\n    1. Inn"],
+        @[@"Outer\nFifth", @"2. Outer\n5. Fifth"],
+        @[@"Inner\nOuter\nFifth", @"1. Inner\n2. Outer\n5. Fifth"],
         @[@"Quoted", @"> Quoted"],
         @[@"*test*", @"*test*"],
         @[@"npm *test*", @"```sh\nnpm *test*\n```"],
@@ -1100,6 +1102,12 @@ static void TestCopyAsMarkdown(NPLiveEditor *editor) {
     Load(editor, @"Sum: 2 * 3 * 4", NPBlockBody, 0);
     Expect([CopiedMarkdown(editor, pasteboard, @"2 * 3 * 4") isEqualToString:@"2 \\* 3 \\* 4"],
            @"Literal punctuation is escaped.");
+    Load(editor, @"Use ``` for a fence\n~~~ also works\n```\n*code*\n```", NPBlockBody, 0);
+    Expect([CopiedMarkdown(editor, pasteboard, @"```") isEqualToString:@"\\`\\`\\`"] &&
+           [CopiedMarkdown(editor, pasteboard, @"``` for a fence\n~~~") isEqualToString:@"\\`\\`\\` for a fence\n\\~\\~\\~"],
+           @"Part of a line doesn’t open a code fence.");
+    Expect([CopiedMarkdown(editor, pasteboard, @"```\n*code*\n```") isEqualToString:@"```\n*code*\n```"],
+           @"A fence typed as text is copied as it is.");
     [pasteboard releaseGlobally];
     puts("PASS copy as Markdown");
 }
