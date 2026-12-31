@@ -17,6 +17,7 @@ NSString *const NPRestoreTabsDefaultsKey = @"NotepadRestoreTabs";
 NSString *const NPSuggestFilenamesDefaultsKey = @"NotepadSuggestFilenames";
 NSString *const NPExportNotesDefaultsKey = @"NotepadExportNotes";
 NSString *const NPAutoHideTabsDefaultsKey = @"NotepadAutoHideTabs";
+NSString *const NPAlwaysOnTopDefaultsKey = @"NotepadAlwaysOnTop";
 NSString *const NPShowTabsInSidebarDefaultsKey = @"NotepadShowTabsInSidebar";
 NSString *const NPDragToReorderTabsDefaultsKey = @"NotepadDragToReorderTabs";
 NSString *const NPPinTabsDefaultsKey = @"NotepadPinTabs";
@@ -90,6 +91,7 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
         NPSuggestFilenamesDefaultsKey: @NO,
         NPExportNotesDefaultsKey: @NO,
         NPAutoHideTabsDefaultsKey: @NO,
+        NPAlwaysOnTopDefaultsKey: @NO,
         NPShowTabsInSidebarDefaultsKey: @NO,
         NPDragToReorderTabsDefaultsKey: @YES,
         NPPinTabsDefaultsKey: @NO,
@@ -1448,6 +1450,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *suggestFilenames = [self switchWithKey:NPSuggestFilenamesDefaultsKey];
     NPSettingsToggle *exportNotes = [self switchWithKey:NPExportNotesDefaultsKey];
     NPSettingsToggle *autoHideTabs = [self switchWithKey:NPAutoHideTabsDefaultsKey];
+    NPSettingsToggle *alwaysOnTop = [self switchWithKey:NPAlwaysOnTopDefaultsKey];
     NPSettingsToggle *reorderTabs = [self switchWithKey:NPDragToReorderTabsDefaultsKey];
     NPSettingsToggle *pinTabs = [self switchWithKey:NPPinTabsDefaultsKey];
     NPSettingsToggle *duplicateTabs = [self switchWithKey:NPDuplicateTabsDefaultsKey];
@@ -1455,7 +1458,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *searchNotes = [self switchWithKey:NPSearchAcrossNotesDefaultsKey];
     NPSettingsToggle *kanban = [self switchWithKey:NPKanbanEnabledDefaultsKey];
     self.featureSwitches = @[markdown, lineNumbers, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch, suggestFilenames,
-                             spellCheck, pastedURLs, textCount, restore, autoHideTabs, reorderTabs, pinTabs,
+                             spellCheck, pastedURLs, textCount, restore, autoHideTabs, alwaysOnTop, reorderTabs, pinTabs,
                              duplicateTabs, sidebarTabs, searchNotes, kanban, exportNotes];
     self.automaticUpdateChecksSwitch = [[NPSettingsToggle alloc] initWithFrame:NSZeroRect];
     self.automaticUpdateChecksSwitch.identifier = @"NotepadAutomaticUpdates";
@@ -1489,6 +1492,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
                 SettingsRow(@"sidebar.left", @"Show tabs in a sidebar", @"List tabs down the left side of the editor.", sidebarTabs),
                 SettingsRow(@"rectangle.dashed", @"Automatically hide tabs",
                             @"Rest the pointer at the window edge to peek. Use Keep Tabs Visible to pin or hide tabs.", autoHideTabs),
+                SettingsRow(@"macwindow.on.rectangle", @"Always on top", @"Keep Notepad above other apps’ windows while you work in them.", alwaysOnTop),
                 SettingsRow(@"arrow.up.and.down.and.arrow.left.and.right", @"Drag to reorder tabs", @"Drag a note tab to move it in the tab bar or sidebar.", reorderTabs),
                 SettingsRow(@"pin", @"Pinned tabs", @"Keep pinned notes at the start of the tab bar or sidebar.", pinTabs),
                 SettingsRow(@"plus.square.on.square", @"Duplicate tabs", @"Right-click a note tab to copy it into a new draft.", duplicateTabs),

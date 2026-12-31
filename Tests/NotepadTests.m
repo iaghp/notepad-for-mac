@@ -1695,6 +1695,7 @@ static void TestSettingsDefaults(void) {
            [[defaults objectForKey:NPSuggestFilenamesDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPExportNotesDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPShowTabsInSidebarDefaultsKey] isEqual:@NO] &&
+           [[defaults objectForKey:NPAlwaysOnTopDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPPinTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPDuplicateTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPSearchAcrossNotesDefaultsKey] isEqual:@NO] &&

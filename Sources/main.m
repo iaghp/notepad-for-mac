@@ -293,6 +293,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic) BOOL reordersChecklistItems;
 @property (nonatomic) BOOL restoresTabs;
 @property (nonatomic) BOOL autoHidesTabs;
+@property (nonatomic) BOOL staysOnTop;
 @property (nonatomic) BOOL showsTabsInSidebar;
 @property (nonatomic) BOOL dragToReorderTabs;
 @property (nonatomic) BOOL pinsTabs;
@@ -357,6 +358,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 - (void)formatBlock:(NSMenuItem *)sender;
 - (void)formatInline:(NSMenuItem *)sender;
 - (void)toggleTask:(id)sender;
+- (void)toggleAlwaysOnTop:(id)sender;
 - (void)toggleNotePin:(NSMenuItem *)sender;
 - (void)duplicateTab:(NSMenuItem *)sender;
 - (void)changeTextSize:(NSMenuItem *)sender;
@@ -576,6 +578,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSMenu *window = Submenu(bar, @"Window");
     [window addItem:ShortcutMenuItem(@"minimize", @"Minimize", @selector(performMiniaturize:), nil)];
     [window addItem:MenuItem(@"Zoom", @selector(performZoom:), @"", 0, nil)];
+    [window addItem:ShortcutMenuItem(@"always-on-top", @"Always on Top", @selector(toggleAlwaysOnTop:), self)];
     [window addItem:NSMenuItem.separatorItem];
     [window addItem:ShortcutMenuItem(@"next-tab", @"Select Next Tab", @selector(nextTab:), self)];
     [window addItem:ShortcutMenuItem(@"previous-tab", @"Select Previous Tab", @selector(previousTab:), self)];
@@ -706,6 +709,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.suggestsFilenames = [defaults boolForKey:NPSuggestFilenamesDefaultsKey];
     self.exportsNotes = [defaults boolForKey:NPExportNotesDefaultsKey];
     self.autoHidesTabs = [defaults boolForKey:NPAutoHideTabsDefaultsKey];
+    self.staysOnTop = [defaults boolForKey:NPAlwaysOnTopDefaultsKey];
     self.showsTabsInSidebar = [defaults boolForKey:NPShowTabsInSidebarDefaultsKey];
     self.dragToReorderTabs = [defaults boolForKey:NPDragToReorderTabsDefaultsKey];
     self.pinsTabs = [defaults boolForKey:NPPinTabsDefaultsKey];
@@ -757,6 +761,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [self applyLineNumbersToEditor:scroll];
     }
     [self updateFormattingMenus];
+    [self updateWindowLevel];
     self.kanbanMenuItem.hidden = !self.kanbanEnabled;
     self.currentNoteFindMenuItem.hidden = !self.searchAcrossNotes;
     self.exportNotesMenuItem.hidden = !self.exportsNotes;
@@ -864,6 +869,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.window.minSize = [NSWindow frameRectForContentRect:minimumContent styleMask:titledStyle].size;
     [self.window center];
     [self.window setFrameAutosaveName:@"Notepad Window"];
+    // A floating window otherwise loses full screen and its place in Mission Control.
+    self.window.collectionBehavior = NSWindowCollectionBehaviorManaged | NSWindowCollectionBehaviorParticipatesInCycle |
+        NSWindowCollectionBehaviorFullScreenPrimary;
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateWindowLevel)
+                                               name:NSWindowDidBecomeKeyNotification object:nil];
+    [self updateWindowLevel];
 
     NSView *root = self.window.contentView;
     self.chromeBacking = [[NPBackgroundFillView alloc] initWithFrame:root.bounds];
@@ -1484,7 +1495,30 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self positionTrafficLights];
 }
 
+- (void)updateWindowLevel {
+    NSWindow *key = NSApp.keyWindow;
+    // About and update windows open at the normal level and would end up behind the note.
+    BOOL yields = NSApp.active && key && key != self.window && !key.sheetParent && key.level == NSNormalWindowLevel;
+    BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
+    NSWindowLevel level = self.staysOnTop && !fullscreen && !yields ? NSFloatingWindowLevel : NSNormalWindowLevel;
+    if (!self.window || self.window.level == level) return;
+    self.window.level = level;
+    if (yields) [key orderFront:nil];
+}
+
+- (void)toggleAlwaysOnTop:(id)sender {
+    self.staysOnTop = !self.staysOnTop;
+    [NSUserDefaults.standardUserDefaults setBool:self.staysOnTop forKey:NPAlwaysOnTopDefaultsKey];
+    [self updateWindowLevel];
+    [self.settingsController refreshWithWordWrap:self.session.wrapsLines];
+}
+
+- (void)windowDidFailToEnterFullScreen:(NSWindow *)window {
+    [self updateWindowLevel];
+}
+
 - (void)windowWillEnterFullScreen:(NSNotification *)notification {
+    self.window.level = NSNormalWindowLevel;
     [self cancelTabRevealTimer];
     self.hiddenTrafficLightBar.hidden = NO;
     self.hiddenTrafficLightBar = nil;
@@ -1492,10 +1526,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)windowDidEnterFullScreen:(NSNotification *)notification {
+    [self updateWindowLevel];
     [self updateTabLayout];
 }
 
 - (void)windowDidExitFullScreen:(NSNotification *)notification {
+    [self updateWindowLevel];
     [self updateTabLayout];
 }
 
@@ -2299,6 +2335,10 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         item.title = note.pinned ? @"Unpin Tab" : @"Pin Tab";
         return self.pinsTabs && note.pinnable && [self.session.notes indexOfObjectIdenticalTo:note] != NSNotFound;
     }
+    if (item.action == @selector(toggleAlwaysOnTop:)) {
+        item.state = self.staysOnTop ? NSControlStateValueOn : NSControlStateValueOff;
+        return self.window != nil;
+    }
     if (item.action == @selector(showFind:)) {
         BOOL settings = [self isShowingSettings];
         item.title = settings ? @"Find a Setting…" :
@@ -2433,7 +2473,12 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     return NO;
 }
 
+- (void)applicationDidBecomeActive:(NSNotification *)notification {
+    [self updateWindowLevel];
+}
+
 - (void)applicationDidResignActive:(NSNotification *)notification {
+    [self updateWindowLevel];
     [self dismissNoteSearch];
     [self saveSessionShowingError:NO];
 }
