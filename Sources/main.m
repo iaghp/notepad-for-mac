@@ -113,8 +113,10 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic, copy) NSString *tabTitle;
 @property (nonatomic, strong) NSMenuItem *pinActionItem;
 @property (nonatomic, strong) NSMenuItem *duplicateActionItem;
+@property (nonatomic, strong) NSMenuItem *renameActionItem;
 @property (nonatomic) BOOL pinningEnabled;
 @property (nonatomic) BOOL duplicationEnabled;
+@property (nonatomic) BOOL renamingEnabled;
 @property (nonatomic) BOOL inSidebar;
 @property (nonatomic) BOOL selected;
 - (void)displayTitle:(NSString *)title toolTip:(NSString *)toolTip selected:(BOOL)selected;
@@ -171,15 +173,18 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 }
 
 - (void)displayNote:(NPNote *)note selected:(BOOL)selected {
-    NSString *title = NPNoteTitle(note);
+    NSString *title = (self.renamingEnabled ? note.customTitle : nil) ?: NPNoteTitle(note);
     self.symbol = self.pinningEnabled && note.pinned ? @"pin.fill" : nil;
     BOOL canPin = self.pinningEnabled && note.pinnable;
     BOOL canDuplicate = self.duplicationEnabled && note.pinnable;
-    if (canPin != (self.pinActionItem != nil) || canDuplicate != (self.duplicateActionItem != nil)) {
-        NSMenu *menu = canPin || canDuplicate ? [[NSMenu alloc] initWithTitle:@""] : nil;
+    BOOL canRename = self.renamingEnabled && !note.filePath;
+    if (canPin != (self.pinActionItem != nil) || canDuplicate != (self.duplicateActionItem != nil) ||
+        canRename != (self.renameActionItem != nil)) {
+        NSMenu *menu = canPin || canDuplicate || canRename ? [[NSMenu alloc] initWithTitle:@""] : nil;
         self.pinActionItem = canPin ? [menu addItemWithTitle:@"Pin Tab" action:@selector(toggleNotePin:) keyEquivalent:@""] : nil;
         self.duplicateActionItem = canDuplicate ?
             [menu addItemWithTitle:@"Duplicate Tab" action:@selector(duplicateTab:) keyEquivalent:@""] : nil;
+        self.renameActionItem = canRename ? [menu addItemWithTitle:@"Rename Tab…" action:@selector(renameTab:) keyEquivalent:@""] : nil;
         for (NSMenuItem *item in menu.itemArray) {
             item.target = self.selectButton.target;
             item.representedObject = note;
@@ -297,6 +302,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic) BOOL dragToReorderTabs;
 @property (nonatomic) BOOL pinsTabs;
 @property (nonatomic) BOOL duplicatesTabs;
+@property (nonatomic) BOOL renamesTabs;
 @property (nonatomic, strong) NSMenuItem *pinTabMenuItem;
 @property (nonatomic, strong) NSMenuItem *exportNotesMenuItem;
 @property (nonatomic) BOOL searchAcrossNotes;
@@ -359,6 +365,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 - (void)toggleTask:(id)sender;
 - (void)toggleNotePin:(NSMenuItem *)sender;
 - (void)duplicateTab:(NSMenuItem *)sender;
+- (void)renameTab:(NSMenuItem *)sender;
 - (void)changeTextSize:(NSMenuItem *)sender;
 - (void)pasteMarkdown:(id)sender;
 @end
@@ -710,6 +717,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.dragToReorderTabs = [defaults boolForKey:NPDragToReorderTabsDefaultsKey];
     self.pinsTabs = [defaults boolForKey:NPPinTabsDefaultsKey];
     self.duplicatesTabs = [defaults boolForKey:NPDuplicateTabsDefaultsKey];
+    self.renamesTabs = [defaults boolForKey:NPRenameTabsDefaultsKey];
     self.searchAcrossNotes = [defaults boolForKey:NPSearchAcrossNotesDefaultsKey];
     self.spellCheckingEnabled = [defaults boolForKey:NPSpellCheckDefaultsKey];
     self.clickablePastedURLs = [defaults boolForKey:NPClickablePastedURLsDefaultsKey];
@@ -746,6 +754,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     BOOL wasSidebar = self.showsTabsInSidebar;
     BOOL wasPinningEnabled = self.pinsTabs;
     BOOL wasDuplicationEnabled = self.duplicatesTabs;
+    BOOL wasRenamingEnabled = self.renamesTabs;
     BOOL wasMarkdownEnabled = self.markdownEnabled;
     BOOL wereCheckboxesEnabled = self.checkboxesEnabled;
     [self readSettings];
@@ -767,7 +776,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     if (!self.kanbanEnabled && self.kanbanTab) [self closeKanbanTab];
     else if (self.showsTabsInSidebar != wasSidebar || self.dragToReorderTabs != wasReorderingEnabled ||
-             self.pinsTabs != wasPinningEnabled || self.duplicatesTabs != wasDuplicationEnabled) [self refreshTabs];
+             self.pinsTabs != wasPinningEnabled || self.duplicatesTabs != wasDuplicationEnabled ||
+             self.renamesTabs != wasRenamingEnabled) [self refreshTabs];
     else [self updateTabLayout];
 }
 
@@ -1791,6 +1801,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         tab.inSidebar = self.showsTabsInSidebar;
         tab.pinningEnabled = self.pinsTabs;
         tab.duplicationEnabled = self.duplicatesTabs;
+        tab.renamingEnabled = self.renamesTabs;
         [tab displayNote:note selected:note == self.visibleNote];
         if (self.pinsTabs && note.pinned) [pinnedTabs addObject:tab];
         tabsByNote[note.identifier] = tab;
@@ -1874,6 +1885,38 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self selectNote:[self.session duplicateNote:note]];
 }
 
+- (NSString *)customTitleForNote:(NPNote *)note {
+    return self.renamesTabs ? note.customTitle : nil;
+}
+
+- (BOOL)canRenameNote:(NPNote *)note {
+    return self.renamesTabs && note && !note.filePath && [self.session.notes indexOfObjectIdenticalTo:note] != NSNotFound;
+}
+
+- (void)renameTab:(NSMenuItem *)sender {
+    NPNote *note = sender.representedObject;
+    if (![self canRenameNote:note] || self.window.attachedSheet) return;
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"Rename Tab";
+    alert.informativeText = @"Leave the title blank to use the note’s first line.";
+    NSTextField *field = [NSTextField textFieldWithString:note.customTitle ?: @""];
+    field.frame = NSMakeRect(0, 0, 220, 24);
+    field.usesSingleLineMode = YES;
+    field.placeholderString = NPNoteTitle(note);
+    field.accessibilityLabel = @"Tab title";
+    alert.accessoryView = field;
+    [alert addButtonWithTitle:@"Rename"];
+    [alert addButtonWithTitle:@"Cancel"];
+    alert.window.initialFirstResponder = field;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        // The draft can be saved or closed from the menu bar while the sheet is open.
+        if (response != NSAlertFirstButtonReturn || ![self canRenameNote:note]) return;
+        note.customTitle = field.stringValue;
+        [self refreshTabs];
+        [self scheduleSave];
+    }];
+}
+
 - (NSUInteger)insertionIndexForMoveItem:(NSMenuItem *)item {
     if (!self.visibleNote) return NSNotFound;
     return [self.session insertionIndexForMovingNote:self.visibleNote later:item.tag > 0 keepingPinnedPositions:self.pinsTabs];
@@ -1887,7 +1930,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
     NSArray<NSView *> *tabs = self.tabStrip.tabDocument.subviews;
     NSUInteger position = [tabs indexOfObjectIdenticalTo:self.tabViews[note.identifier]] + 1;
-    NSString *message = [NSString stringWithFormat:@"%@, tab %lu of %lu", NPNoteTitle(note),
+    NSString *message = [NSString stringWithFormat:@"%@, tab %lu of %lu", [self customTitleForNote:note] ?: NPNoteTitle(note),
                          (unsigned long)position, (unsigned long)tabs.count];
     NSAccessibilityPostNotificationWithUserInfo(self.window, NSAccessibilityAnnouncementRequestedNotification, @{
         NSAccessibilityAnnouncementKey: message,
@@ -1980,7 +2023,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NPNote *placeholder = self.session.notes.count == 1 ? self.session.notes.firstObject : nil;
     NPNote *restored = [self.session restoreSavedNotes];
     if (!restored) return;
-    if (placeholder && !placeholder.dirty && !placeholder.filePath &&
+    if (placeholder && !placeholder.dirty && !placeholder.filePath && !placeholder.customTitle &&
         !placeholder.text.length && !placeholder.formatting.count) {
         [self.session.notes removeObjectIdenticalTo:placeholder];
         [self.editors[placeholder.identifier] removeFromSuperview];
@@ -2149,7 +2192,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     for (NPNote *note in self.session.notes) {
         if ([note refreshFileIfNeeded]) refreshedFile = YES;
         [self updateMarkdownRepresentationForNote:note];
-        [sources addObject:[[NPNoteSearchSource alloc] initWithNote:note text:note.text]];
+        [sources addObject:[[NPNoteSearchSource alloc] initWithNote:note text:note.text
+                                                         customTitle:[self customTitleForNote:note]]];
     }
     if (refreshedFile) [self scheduleSave];
     self.noteSearchSources = sources;
@@ -2299,6 +2343,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         item.title = note.pinned ? @"Unpin Tab" : @"Pin Tab";
         return self.pinsTabs && note.pinnable && [self.session.notes indexOfObjectIdenticalTo:note] != NSNotFound;
     }
+    if (item.action == @selector(renameTab:)) return [self canRenameNote:item.representedObject];
     if (item.action == @selector(showFind:)) {
         BOOL settings = [self isShowingSettings];
         item.title = settings ? @"Find a Setting…" :
@@ -2519,7 +2564,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         return YES;
     }
     NPNote *placeholder = self.session.notes.firstObject;
-    if (self.session.notes.count == 1 && !placeholder.filePath &&
+    if (self.session.notes.count == 1 && !placeholder.filePath && !placeholder.customTitle &&
         placeholder.text.length == 0 && placeholder.formatting.count == 0) {
         [self.session.notes removeAllObjects];
         [self.editors[placeholder.identifier] removeFromSuperview];
@@ -2638,6 +2683,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         return;
     }
     note.filePath = url.path;
+    note.customTitle = nil;
     note.markdownMode = markdownFile ? mode : NPMarkdownFormatted;
     note.markdownSource = markdownFile && mode != NPMarkdownLiteralText ? content : nil;
     note.dirty = NO;

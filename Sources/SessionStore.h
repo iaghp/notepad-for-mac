@@ -13,6 +13,8 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 
 @property (nonatomic, copy) NSString *identifier;
 @property (nonatomic, copy) NSString *text;
+// Shown instead of the first line. Only drafts have one, and a blank title is stored as nil.
+@property (nonatomic, copy, nullable) NSString *customTitle;
 @property (nonatomic, copy, nullable) NSString *filePath;
 @property (nonatomic, copy, nullable) NSDate *fileModificationDate;
 @property (nonatomic, copy, readonly, nullable) NSData *fileContentDigest;
