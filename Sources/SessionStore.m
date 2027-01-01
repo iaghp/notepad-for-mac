@@ -131,8 +131,16 @@ static NSString *NPDecodeFileContents(NSData *contents, NSStringEncoding *encodi
     return self;
 }
 
+- (void)setCustomTitle:(NSString *)title {
+    NSString *line = [[title componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] componentsJoinedByString:@" "];
+    line = [line stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
+    _customTitle = line.length ? line : nil;
+    // A blank draft can only be pinned while it has a title.
+    if (!self.pinnable) self.pinned = NO;
+}
+
 - (BOOL)isPinnable {
-    return self.dirty || self.filePath != nil || self.text.length > 0 || self.formatting.count > 0;
+    return self.dirty || self.customTitle != nil || self.filePath != nil || self.text.length > 0 || self.formatting.count > 0;
 }
 
 - (BOOL)usesMarkdownFileFormat {
@@ -368,6 +376,7 @@ static NSDictionary *NPEncodeNote(NPNote *note) {
     return @{
         @"id": note.identifier,
         @"text": note.text,
+        @"customTitle": (id)note.customTitle ?: NSNull.null,
         @"filePath": (id)note.filePath ?: NSNull.null,
         @"fileModificationDate": modificationDate,
         @"fileContentDigest": (id)[note.fileContentDigest base64EncodedStringWithOptions:0] ?: NSNull.null,
@@ -455,6 +464,7 @@ static NPNote *NPDecodeNote(id value) {
     note.identifier = identifier;
     note.text = text;
     note.filePath = filePath == NSNull.null ? nil : filePath;
+    if (!note.filePath && [value[@"customTitle"] isKindOfClass:NSString.class]) note.customTitle = value[@"customTitle"];
     if (modificationDate && modificationDate != NSNull.null) {
         note.fileModificationDate = [NSDate dateWithTimeIntervalSinceReferenceDate:[modificationDate doubleValue]];
     }
@@ -606,9 +616,20 @@ static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger i
     return note;
 }
 
+- (NSArray<NPNote *> *)removeExtraPlaceholders {
+    NPNote *placeholder = NPBlankPlaceholder(self.notes, self.selectedID);
+    NSIndexSet *extras = [self.notes indexesOfObjectsPassingTest:^BOOL(NPNote *note, NSUInteger index, BOOL *stop) {
+        return note != placeholder && NPNoteIsBlankPlaceholder(note);
+    }];
+    NSArray<NPNote *> *removed = [self.notes objectsAtIndexes:extras];
+    [self.notes removeObjectsAtIndexes:extras];
+    return removed;
+}
+
 - (NPNote *)duplicateNote:(NPNote *)note {
     NPNote *duplicate = [NPNote new];
     duplicate.text = note.text;
+    duplicate.customTitle = note.customTitle;
     duplicate.formatting = note.formatting;
     duplicate.markdownMode = note.markdownMode;
     duplicate.markdownSource = note.markdownSource;
@@ -633,7 +654,7 @@ static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger i
 }
 
 - (void)recordClosedNote:(NPNote *)note {
-    if (!note.filePath && !note.text.length && !note.formatting.count && !note.pinned) return;
+    if (!note.filePath && !note.text.length && !note.formatting.count && !note.pinned && !note.customTitle) return;
     [self.closedNotes addObject:note];
 
     // Keep every draft that cannot be recovered by reopening its file.
@@ -674,7 +695,7 @@ static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger i
 - (void)deferOpenNotes {
     NSMutableArray<NPNote *> *savedNotes = [self.savedNotes mutableCopy];
     for (NPNote *note in self.notes) {
-        if (!note.text.length && !note.formatting.count && !note.filePath && !note.pinned) continue;
+        if (!note.text.length && !note.formatting.count && !note.filePath && !note.pinned && !note.customTitle) continue;
         [savedNotes addObject:note];
         if ([note.identifier isEqualToString:self.selectedID]) self.savedSelectedID = note.identifier;
     }
@@ -757,13 +778,7 @@ static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger i
     }
 
     session.selectedID = NPNoteWithID(session.notes, selectedID == NSNull.null ? nil : selectedID).identifier;
-    NPNote *placeholder = NPBlankPlaceholder(session.notes, session.selectedID);
-    if (placeholder) {
-        NSIndexSet *duplicates = [session.notes indexesOfObjectsPassingTest:^BOOL(NPNote *note, NSUInteger index, BOOL *stop) {
-            return note != placeholder && NPNoteIsBlankPlaceholder(note);
-        }];
-        [session.notes removeObjectsAtIndexes:duplicates];
-    }
+    [session removeExtraPlaceholders];
     if (version == 2) {
         session.savedNotes = savedNotes;
         session.savedSelectedID = NPNoteWithID(savedNotes, savedSelectedID == NSNull.null ? nil : savedSelectedID).identifier;

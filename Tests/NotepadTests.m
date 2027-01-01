@@ -1752,6 +1752,7 @@ static void TestSettingsDefaults(void) {
            [[defaults objectForKey:NPShowTabsInSidebarDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPPinTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPDuplicateTabsDefaultsKey] isEqual:@NO] &&
+           [[defaults objectForKey:NPRenameTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPSearchAcrossNotesDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPClickablePastedURLsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPLineNumbersDefaultsKey] isEqual:@NO] &&
@@ -2658,6 +2659,131 @@ static void TestFileTextFormatRoundTrip(void) {
            @"A file with intentionally mixed line endings keeps those line endings and gains no byte-order mark.");
     [manager removeItemAtURL:root error:NULL];
     puts("PASS file encoding and line endings");
+}
+
+static NSArray<NPNoteSearchGroup *> *SearchWithTitles(NSArray<NPNote *> *notes, NSString *query) {
+    NSMutableArray<NPNoteSearchSource *> *sources = [NSMutableArray array];
+    for (NPNote *note in notes) {
+        [sources addObject:[[NPNoteSearchSource alloc] initWithNote:note text:note.text customTitle:note.customTitle]];
+    }
+    return NPSearchNotesPage(sources, query, [NPNoteSearchCursor new], 100, nil).groups;
+}
+
+static void TestCustomTitles(void) {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *root = [manager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    NSURL *url = [root URLByAppendingPathComponent:@"session.json"];
+    Expect([manager createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:NULL], @"Create a session folder.");
+
+    NPSession *session = [NPSession new];
+    NPNote *trip = DraftWithText(@"Monday\nPack for Lisbon");
+    NPNote *meeting = DraftWithText(@"Monday\nAgenda");
+    trip.customTitle = @"  Travel\nplan ";
+    meeting.customTitle = @"Team meeting";
+    [session.notes addObjectsFromArray:@[trip, meeting]];
+    Expect([trip.customTitle isEqualToString:@"Travel plan"] && [trip.text isEqualToString:@"Monday\nPack for Lisbon"],
+           @"A title is kept on one line and leaves the text alone.");
+
+    NSArray<NPNoteSearchGroup *> *groups = SearchWithTitles(session.notes, @"travel");
+    NPNoteSearchGroup *group = groups.firstObject;
+    Expect(groups.count == 1 && group.note == trip && [group.title isEqualToString:@"Travel plan"] &&
+           NSEqualRanges(group.titleMatchRange, NSMakeRange(0, 6)) && !group.matches.count && !group.titleEditorMatch,
+           @"A match on the title alone finds the note without a place in its text.");
+    groups = SearchWithTitles(session.notes, @"monday");
+    Expect(groups.count == 2 && !groups[0].titleMatched && groups[0].matches.count == 1 &&
+           [groups[1].title isEqualToString:@"Team meeting"], @"The first line is still found as text.");
+    trip.text = @"Travel light";
+    group = SearchWithTitles(@[trip], @"travel").firstObject;
+    Expect(group.titleMatched && !group.titleEditorMatch && group.matches.count == 1,
+           @"A title that shares a word with the text doesn’t point at it.");
+    group = NPSearchNotes(@[trip], @"travel").firstObject;
+    Expect([group.title isEqualToString:@"Travel light"] && group.titleEditorMatch, @"Without the option, search uses the first line.");
+
+    NPNote *copy = [session duplicateNote:trip];
+    Expect([copy.customTitle isEqualToString:@"Travel plan"], @"A duplicate keeps the title.");
+    [session.notes removeObject:copy];
+    [session recordClosedNote:meeting];
+    [session.notes removeObject:meeting];
+    NPNote *blank = [NPNote new];
+    blank.customTitle = @"Groceries";
+    [session.notes addObject:blank];
+    session.selectedID = blank.identifier;
+    NPNote *added = [session noteForNewTab];
+    Expect(added != blank, @"A new tab doesn’t reuse a blank draft that has a title.");
+    [session.notes removeObject:added];
+
+    Expect([session writeToURL:url error:NULL], @"Save the titles.");
+    NPSession *restored = [NPSession loadFromURL:url error:NULL];
+    Expect(restored.notes.count == 2 && [restored.notes[0].customTitle isEqualToString:@"Travel plan"] &&
+           [restored.notes[1].customTitle isEqualToString:@"Groceries"], @"Titles survive a relaunch.");
+    Expect([[restored reopenLastClosedNote].customTitle isEqualToString:@"Team meeting"], @"A reopened tab keeps its title.");
+    [restored recordClosedNote:restored.notes[1]];
+    Expect([restored.closedNotes.lastObject.customTitle isEqualToString:@"Groceries"], @"A blank draft with a title can be reopened.");
+    [restored deferOpenNotes];
+    Expect(restored.savedNotes.count == 3, @"Saved tabs include a blank draft with a title.");
+
+    blank.pinned = YES;
+    trip.pinned = YES;
+    Expect([session writeToURL:url error:NULL] && [NPSession loadFromURL:url error:NULL].notes[1].pinned,
+           @"A blank draft with a title stays pinned after a relaunch.");
+    blank.customTitle = nil;
+    trip.customTitle = @" \n ";
+    Expect(!blank.pinned && trip.pinned, @"Clearing the title unpins a blank draft and leaves other pins alone.");
+    blank.customTitle = @"Groceries";
+    Expect(!trip.customTitle && [NPNoteTitle(trip) isEqualToString:@"Travel light"], @"Clearing the title restores the first line.");
+
+    NSMutableDictionary *older = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:url]
+                                                                 options:NSJSONReadingMutableContainers error:NULL];
+    [older[@"notes"][0] removeObjectForKey:@"customTitle"];
+    older[@"notes"][1][@"filePath"] = [root URLByAppendingPathComponent:@"groceries.txt"].path;
+    Expect([[NSJSONSerialization dataWithJSONObject:older options:0 error:NULL] writeToURL:url atomically:YES],
+           @"Write a session without titles.");
+    restored = [NPSession loadFromURL:url error:NULL];
+    Expect(restored.notes.count == 2 && !restored.notes[0].customTitle && [restored.notes[0].text isEqualToString:@"Travel light"],
+           @"A draft from an older session loads without a title.");
+    Expect(!restored.notes[1].customTitle && [NPNoteTitle(restored.notes[1]) isEqualToString:@"groceries.txt"],
+           @"A saved file keeps its filename as the title.");
+    [manager removeItemAtURL:root error:NULL];
+    puts("PASS custom tab titles");
+}
+
+static void TestClearedTitlePlaceholders(void) {
+    for (NSNumber *renamedIsSelected in @[@NO, @YES]) {
+        NPSession *session = [NPSession new];
+        NPNote *plan = [session noteForNewTab];
+        plan.customTitle = @"Plan";
+        session.selectedID = plan.identifier;
+        NPNote *second = [session noteForNewTab];
+        NPNote *written = DraftWithText(@"Shopping");
+        NPNote *edited = [NPNote new];
+        edited.dirty = YES;
+        NPNote *titled = [NPNote new];
+        titled.customTitle = @"Ideas";
+        NPNote *formatted = [NPNote new];
+        formatted.formatting = @{@"blocks": @[@[@0, @0, @(NPBlockHeading1)]]};
+        [session.notes addObjectsFromArray:@[written, edited, titled, formatted]];
+        Expect(second != plan && [session removeExtraPlaceholders].count == 0 && session.notes.count == 6,
+               @"A blank tab with a title is kept next to a new one.");
+
+        NPNote *kept = renamedIsSelected.boolValue ? plan : second;
+        NPNote *extra = renamedIsSelected.boolValue ? second : plan;
+        session.selectedID = kept.identifier;
+        plan.customTitle = @"";
+        Expect([[session removeExtraPlaceholders] isEqualToArray:@[extra]] &&
+               [session.notes isEqualToArray:@[kept, written, edited, titled, formatted]],
+               @"Clearing the title keeps the selected blank tab and every draft with content, edits or a title.");
+        Expect([session noteForNewTab] == kept && session.notes.count == 5, @"The next new tab reuses the blank one.");
+    }
+
+    NPSession *session = [NPSession new];
+    NPNote *written = DraftWithText(@"Shopping");
+    NPNote *first = [NPNote new];
+    [session.notes addObjectsFromArray:@[written, first, [NPNote new]]];
+    session.selectedID = written.identifier;
+    [session removeExtraPlaceholders];
+    Expect([session.notes isEqualToArray:@[written, first]] && [session.selectedID isEqualToString:written.identifier],
+           @"One blank tab stays when a draft is selected.");
+    puts("PASS blank tabs after clearing a title");
 }
 
 static void TestPinnedNotes(void) {
@@ -5159,6 +5285,8 @@ int main(void) {
         TestExistingFileURL();
         TestRestoredFileRefresh();
         TestFileTextFormatRoundTrip();
+        TestCustomTitles();
+        TestClearedTitlePlaceholders();
         TestPinnedNotes();
         TestKanbanColumnLayout();
         TestKanbanRoundTrip();
