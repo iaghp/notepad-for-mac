@@ -1428,7 +1428,14 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
 
 - (void)resetAllShortcuts:(NSButton *)sender {
     [self finishRecordingShortcut];
-    NPResetAllShortcuts(self.defaults);
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"Reset all keyboard shortcuts?";
+    alert.informativeText = @"This restores all default key combinations.";
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert addButtonWithTitle:@"Reset All Shortcuts"];
+    [alert beginSheetModalForWindow:self.view.window completionHandler:^(NSModalResponse response) {
+        if (response == NSAlertSecondButtonReturn) NPResetAllShortcuts(self.defaults);
+    }];
 }
 
 - (NSArray<NPSettingsSection *> *)buildSections {
