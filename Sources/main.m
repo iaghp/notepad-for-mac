@@ -2490,6 +2490,11 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
 - (void)applicationDidResignActive:(NSNotification *)notification {
     [self updateWindowLevel];
+    NSWindow *dialog = NSApp.modalWindow;
+    if (self.staysOnTop && self.openDialogs && dialog && self.window.visible) {
+        // Both are at the normal level now, and the note can end up in front.
+        [self.window orderWindow:NSWindowBelow relativeTo:dialog.windowNumber];
+    }
     [self dismissNoteSearch];
     [self saveSessionShowingError:NO];
 }
