@@ -2691,6 +2691,45 @@ static void TestCustomTitles(void) {
     puts("PASS custom tab titles");
 }
 
+static void TestClearedTitlePlaceholders(void) {
+    for (NSNumber *renamedIsSelected in @[@NO, @YES]) {
+        NPSession *session = [NPSession new];
+        NPNote *plan = [session noteForNewTab];
+        plan.customTitle = @"Plan";
+        session.selectedID = plan.identifier;
+        NPNote *second = [session noteForNewTab];
+        NPNote *written = DraftWithText(@"Shopping");
+        NPNote *edited = [NPNote new];
+        edited.dirty = YES;
+        NPNote *titled = [NPNote new];
+        titled.customTitle = @"Ideas";
+        NPNote *formatted = [NPNote new];
+        formatted.formatting = @{@"blocks": @[@[@0, @0, @(NPBlockHeading1)]]};
+        [session.notes addObjectsFromArray:@[written, edited, titled, formatted]];
+        Expect(second != plan && [session removeExtraPlaceholders].count == 0 && session.notes.count == 6,
+               @"A blank tab with a title is kept next to a new one.");
+
+        NPNote *kept = renamedIsSelected.boolValue ? plan : second;
+        NPNote *extra = renamedIsSelected.boolValue ? second : plan;
+        session.selectedID = kept.identifier;
+        plan.customTitle = @"";
+        Expect([[session removeExtraPlaceholders] isEqualToArray:@[extra]] &&
+               [session.notes isEqualToArray:@[kept, written, edited, titled, formatted]],
+               @"Clearing the title keeps the selected blank tab and every draft with content, edits or a title.");
+        Expect([session noteForNewTab] == kept && session.notes.count == 5, @"The next new tab reuses the blank one.");
+    }
+
+    NPSession *session = [NPSession new];
+    NPNote *written = DraftWithText(@"Shopping");
+    NPNote *first = [NPNote new];
+    [session.notes addObjectsFromArray:@[written, first, [NPNote new]]];
+    session.selectedID = written.identifier;
+    [session removeExtraPlaceholders];
+    Expect([session.notes isEqualToArray:@[written, first]] && [session.selectedID isEqualToString:written.identifier],
+           @"One blank tab stays when a draft is selected.");
+    puts("PASS blank tabs after clearing a title");
+}
+
 static void TestPinnedNotes(void) {
     NPSession *session = [NPSession new];
     NPNote *first = [NPNote new];
@@ -5139,6 +5178,7 @@ int main(void) {
         TestRestoredFileRefresh();
         TestFileTextFormatRoundTrip();
         TestCustomTitles();
+        TestClearedTitlePlaceholders();
         TestPinnedNotes();
         TestKanbanColumnLayout();
         TestKanbanRoundTrip();

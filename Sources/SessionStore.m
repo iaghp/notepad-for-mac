@@ -616,6 +616,16 @@ static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger i
     return note;
 }
 
+- (NSArray<NPNote *> *)removeExtraPlaceholders {
+    NPNote *placeholder = NPBlankPlaceholder(self.notes, self.selectedID);
+    NSIndexSet *extras = [self.notes indexesOfObjectsPassingTest:^BOOL(NPNote *note, NSUInteger index, BOOL *stop) {
+        return note != placeholder && NPNoteIsBlankPlaceholder(note);
+    }];
+    NSArray<NPNote *> *removed = [self.notes objectsAtIndexes:extras];
+    [self.notes removeObjectsAtIndexes:extras];
+    return removed;
+}
+
 - (NPNote *)duplicateNote:(NPNote *)note {
     NPNote *duplicate = [NPNote new];
     duplicate.text = note.text;
@@ -768,13 +778,7 @@ static BOOL MoveNote(NSMutableArray<NPNote *> *notes, NPNote *note, NSUInteger i
     }
 
     session.selectedID = NPNoteWithID(session.notes, selectedID == NSNull.null ? nil : selectedID).identifier;
-    NPNote *placeholder = NPBlankPlaceholder(session.notes, session.selectedID);
-    if (placeholder) {
-        NSIndexSet *duplicates = [session.notes indexesOfObjectsPassingTest:^BOOL(NPNote *note, NSUInteger index, BOOL *stop) {
-            return note != placeholder && NPNoteIsBlankPlaceholder(note);
-        }];
-        [session.notes removeObjectsAtIndexes:duplicates];
-    }
+    [session removeExtraPlaceholders];
     if (version == 2) {
         session.savedNotes = savedNotes;
         session.savedSelectedID = NPNoteWithID(savedNotes, savedSelectedID == NSNull.null ? nil : savedSelectedID).identifier;

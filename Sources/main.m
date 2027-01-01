@@ -1912,6 +1912,10 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         // The draft can be saved or closed from the menu bar while the sheet is open.
         if (response != NSAlertFirstButtonReturn || ![self canRenameNote:note]) return;
         note.customTitle = field.stringValue;
+        for (NPNote *removed in [self.session removeExtraPlaceholders]) {
+            [self.editors[removed.identifier] removeFromSuperview];
+            [self.editors removeObjectForKey:removed.identifier];
+        }
         [self refreshTabs];
         [self scheduleSave];
     }];

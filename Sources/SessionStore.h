@@ -60,6 +60,8 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 @property (nonatomic) BOOL wrapsLines;
 
 - (NPNote *)noteForNewTab;
+// Keeps one untouched blank note, the selected one if possible, and returns the others.
+- (NSArray<NPNote *> *)removeExtraPlaceholders;
 // Adds an unsaved draft with the same content. The copy has no file or pin.
 - (NPNote *)duplicateNote:(NPNote *)note;
 // Resolve the chosen path, returning nil if another open tab already owns it.
