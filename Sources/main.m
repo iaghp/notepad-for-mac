@@ -16,6 +16,7 @@
 #import "SuggestedFilename.h"
 #import "TabStrip.h"
 #import "TextCount.h"
+#import "Timestamp.h"
 #import "WindowCursor.h"
 #import "NotepadChrome-Swift.h"
 #import <QuartzCore/CAAnimation.h>
@@ -113,8 +114,10 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic, copy) NSString *tabTitle;
 @property (nonatomic, strong) NSMenuItem *pinActionItem;
 @property (nonatomic, strong) NSMenuItem *duplicateActionItem;
+@property (nonatomic, strong) NSMenuItem *renameActionItem;
 @property (nonatomic) BOOL pinningEnabled;
 @property (nonatomic) BOOL duplicationEnabled;
+@property (nonatomic) BOOL renamingEnabled;
 @property (nonatomic) BOOL inSidebar;
 @property (nonatomic) BOOL selected;
 - (void)displayTitle:(NSString *)title toolTip:(NSString *)toolTip selected:(BOOL)selected;
@@ -171,15 +174,18 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 }
 
 - (void)displayNote:(NPNote *)note selected:(BOOL)selected {
-    NSString *title = NPNoteTitle(note);
+    NSString *title = (self.renamingEnabled ? note.customTitle : nil) ?: NPNoteTitle(note);
     self.symbol = self.pinningEnabled && note.pinned ? @"pin.fill" : nil;
     BOOL canPin = self.pinningEnabled && note.pinnable;
     BOOL canDuplicate = self.duplicationEnabled && note.pinnable;
-    if (canPin != (self.pinActionItem != nil) || canDuplicate != (self.duplicateActionItem != nil)) {
-        NSMenu *menu = canPin || canDuplicate ? [[NSMenu alloc] initWithTitle:@""] : nil;
+    BOOL canRename = self.renamingEnabled && !note.filePath;
+    if (canPin != (self.pinActionItem != nil) || canDuplicate != (self.duplicateActionItem != nil) ||
+        canRename != (self.renameActionItem != nil)) {
+        NSMenu *menu = canPin || canDuplicate || canRename ? [[NSMenu alloc] initWithTitle:@""] : nil;
         self.pinActionItem = canPin ? [menu addItemWithTitle:@"Pin Tab" action:@selector(toggleNotePin:) keyEquivalent:@""] : nil;
         self.duplicateActionItem = canDuplicate ?
             [menu addItemWithTitle:@"Duplicate Tab" action:@selector(duplicateTab:) keyEquivalent:@""] : nil;
+        self.renameActionItem = canRename ? [menu addItemWithTitle:@"Rename Tab…" action:@selector(renameTab:) keyEquivalent:@""] : nil;
         for (NSMenuItem *item in menu.itemArray) {
             item.target = self.selectButton.target;
             item.representedObject = note;
@@ -283,6 +289,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic, strong) NSMenuItem *formatMenuItem;
 @property (nonatomic, strong) NSMenuItem *formatDivider;
 @property (nonatomic, strong) NSMenuItem *taskDivider;
+@property (nonatomic, strong) NSMenuItem *markdownCopyItem;
 @property (nonatomic, strong) NSMenuItem *pasteMarkdownItem;
 @property (nonatomic) NPTheme theme;
 @property (nonatomic) CGFloat editorTransparency;
@@ -299,8 +306,10 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic) BOOL dragToReorderTabs;
 @property (nonatomic) BOOL pinsTabs;
 @property (nonatomic) BOOL duplicatesTabs;
+@property (nonatomic) BOOL renamesTabs;
 @property (nonatomic, strong) NSMenuItem *pinTabMenuItem;
 @property (nonatomic, strong) NSMenuItem *exportNotesMenuItem;
+@property (nonatomic, strong) NSMenuItem *dateTimeMenuItem;
 @property (nonatomic) BOOL searchAcrossNotes;
 @property (nonatomic, strong) NSMenuItem *currentNoteFindMenuItem;
 @property (nonatomic, strong) NPNoteSearchPopup *noteSearchPopup;
@@ -319,6 +328,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic) BOOL suggestsFilenames;
 @property (nonatomic) BOOL exportsNotes;
 @property (nonatomic) BOOL showsTextCount;
+@property (nonatomic) BOOL insertsDateTime;
 @property (nonatomic, strong) NSTextField *textCountLabel;
 @property (nonatomic, strong) NSLayoutConstraint *textCountAfterWarning;
 @property (nonatomic, strong) NSOperationQueue *textCountQueue;
@@ -360,9 +370,12 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 - (void)formatInline:(NSMenuItem *)sender;
 - (void)toggleTask:(id)sender;
 - (void)toggleAlwaysOnTop:(id)sender;
+- (void)insertDateTime:(id)sender;
 - (void)toggleNotePin:(NSMenuItem *)sender;
 - (void)duplicateTab:(NSMenuItem *)sender;
+- (void)renameTab:(NSMenuItem *)sender;
 - (void)changeTextSize:(NSMenuItem *)sender;
+- (void)copyMarkdown:(id)sender;
 - (void)pasteMarkdown:(id)sender;
 @end
 
@@ -514,10 +527,15 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [edit addItem:NSMenuItem.separatorItem];
     [edit addItem:ShortcutMenuItem(@"cut", @"Cut", @selector(cut:), nil)];
     [edit addItem:ShortcutMenuItem(@"copy", @"Copy", @selector(copy:), nil)];
+    self.markdownCopyItem = ShortcutMenuItem(@"copy-markdown", @"Copy as Markdown", @selector(copyMarkdown:), self);
+    [edit addItem:self.markdownCopyItem];
     [edit addItem:ShortcutMenuItem(@"paste", @"Paste", @selector(paste:), nil)];
     self.pasteMarkdownItem = ShortcutMenuItem(@"paste-markdown", @"Paste as Markdown", @selector(pasteMarkdown:), self);
     [edit addItem:self.pasteMarkdownItem];
     [edit addItem:ShortcutMenuItem(@"select-all", @"Select All", @selector(selectAll:), nil)];
+    self.dateTimeMenuItem = ShortcutMenuItem(@"insert-date-time", @"Insert Date and Time", @selector(insertDateTime:), self);
+    self.dateTimeMenuItem.hidden = !self.insertsDateTime;
+    [edit addItem:self.dateTimeMenuItem];
     [edit addItem:NSMenuItem.separatorItem];
     NSMenu *find = Submenu(edit, @"Find");
     NSMenuItem *showFind = ShortcutMenuItem(@"find", @"Find in Current Note…", @selector(showFind:), self);
@@ -542,6 +560,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSMenuItem *italic = ShortcutMenuItem(@"italic", @"Italic", @selector(formatInline:), self);
     italic.tag = NPInlineItalic;
     [format addItem:italic];
+    NSMenuItem *strikethrough = ShortcutMenuItem(@"strikethrough", @"Strikethrough", @selector(formatInline:), self);
+    strikethrough.tag = NPInlineStrike;
+    [format addItem:strikethrough];
     self.formatDivider = NSMenuItem.separatorItem;
     [format addItem:self.formatDivider];
     NSArray<NSString *> *blocks = @[@"Body", @"Heading 1", @"Heading 2", @"Heading 3", @"Heading 4", @"Heading 5", @"Heading 6", @"Bulleted List", @"Numbered List"];
@@ -715,15 +736,18 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.dragToReorderTabs = [defaults boolForKey:NPDragToReorderTabsDefaultsKey];
     self.pinsTabs = [defaults boolForKey:NPPinTabsDefaultsKey];
     self.duplicatesTabs = [defaults boolForKey:NPDuplicateTabsDefaultsKey];
+    self.renamesTabs = [defaults boolForKey:NPRenameTabsDefaultsKey];
     self.searchAcrossNotes = [defaults boolForKey:NPSearchAcrossNotesDefaultsKey];
     self.spellCheckingEnabled = [defaults boolForKey:NPSpellCheckDefaultsKey];
     self.clickablePastedURLs = [defaults boolForKey:NPClickablePastedURLsDefaultsKey];
     self.showsLineNumbers = [defaults boolForKey:NPLineNumbersDefaultsKey];
     self.showsTextCount = [defaults boolForKey:NPTextCountDefaultsKey];
+    self.insertsDateTime = [defaults boolForKey:NPInsertDateTimeDefaultsKey];
     self.kanbanEnabled = [defaults boolForKey:NPKanbanEnabledDefaultsKey];
 }
 
 - (void)updateFormattingMenus {
+    self.markdownCopyItem.hidden = !self.markdownEnabled;
     self.pasteMarkdownItem.hidden = !self.markdownEnabled;
     self.formatMenuItem.hidden = !self.markdownEnabled && !self.checkboxesEnabled;
     self.formatDivider.hidden = !self.markdownEnabled;
@@ -751,6 +775,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     BOOL wasSidebar = self.showsTabsInSidebar;
     BOOL wasPinningEnabled = self.pinsTabs;
     BOOL wasDuplicationEnabled = self.duplicatesTabs;
+    BOOL wasRenamingEnabled = self.renamesTabs;
     BOOL wasMarkdownEnabled = self.markdownEnabled;
     BOOL wereCheckboxesEnabled = self.checkboxesEnabled;
     [self readSettings];
@@ -766,6 +791,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     self.kanbanMenuItem.hidden = !self.kanbanEnabled;
     self.currentNoteFindMenuItem.hidden = !self.searchAcrossNotes;
     self.exportNotesMenuItem.hidden = !self.exportsNotes;
+    self.dateTimeMenuItem.hidden = !self.insertsDateTime;
     self.pinTabMenuItem.hidden = !self.pinsTabs;
     [self dismissNoteSearch];
     if (self.markdownEnabled != wasMarkdownEnabled || self.checkboxesEnabled != wereCheckboxesEnabled) {
@@ -773,7 +799,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     }
     if (!self.kanbanEnabled && self.kanbanTab) [self closeKanbanTab];
     else if (self.showsTabsInSidebar != wasSidebar || self.dragToReorderTabs != wasReorderingEnabled ||
-             self.pinsTabs != wasPinningEnabled || self.duplicatesTabs != wasDuplicationEnabled) [self refreshTabs];
+             self.pinsTabs != wasPinningEnabled || self.duplicatesTabs != wasDuplicationEnabled ||
+             self.renamesTabs != wasRenamingEnabled) [self refreshTabs];
     else [self updateTabLayout];
 }
 
@@ -1838,6 +1865,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         tab.inSidebar = self.showsTabsInSidebar;
         tab.pinningEnabled = self.pinsTabs;
         tab.duplicationEnabled = self.duplicatesTabs;
+        tab.renamingEnabled = self.renamesTabs;
         [tab displayNote:note selected:note == self.visibleNote];
         if (self.pinsTabs && note.pinned) [pinnedTabs addObject:tab];
         tabsByNote[note.identifier] = tab;
@@ -1921,6 +1949,42 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [self selectNote:[self.session duplicateNote:note]];
 }
 
+- (NSString *)customTitleForNote:(NPNote *)note {
+    return self.renamesTabs ? note.customTitle : nil;
+}
+
+- (BOOL)canRenameNote:(NPNote *)note {
+    return self.renamesTabs && note && !note.filePath && [self.session.notes indexOfObjectIdenticalTo:note] != NSNotFound;
+}
+
+- (void)renameTab:(NSMenuItem *)sender {
+    NPNote *note = sender.representedObject;
+    if (![self canRenameNote:note] || self.window.attachedSheet) return;
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"Rename Tab";
+    alert.informativeText = @"Leave the title blank to use the note’s first line.";
+    NSTextField *field = [NSTextField textFieldWithString:note.customTitle ?: @""];
+    field.frame = NSMakeRect(0, 0, 220, 24);
+    field.usesSingleLineMode = YES;
+    field.placeholderString = NPNoteTitle(note);
+    field.accessibilityLabel = @"Tab title";
+    alert.accessoryView = field;
+    [alert addButtonWithTitle:@"Rename"];
+    [alert addButtonWithTitle:@"Cancel"];
+    alert.window.initialFirstResponder = field;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        // The draft can be saved or closed from the menu bar while the sheet is open.
+        if (response != NSAlertFirstButtonReturn || ![self canRenameNote:note]) return;
+        note.customTitle = field.stringValue;
+        for (NPNote *removed in [self.session removeExtraPlaceholders]) {
+            [self.editors[removed.identifier] removeFromSuperview];
+            [self.editors removeObjectForKey:removed.identifier];
+        }
+        [self refreshTabs];
+        [self scheduleSave];
+    }];
+}
+
 - (NSUInteger)insertionIndexForMoveItem:(NSMenuItem *)item {
     if (!self.visibleNote) return NSNotFound;
     return [self.session insertionIndexForMovingNote:self.visibleNote later:item.tag > 0 keepingPinnedPositions:self.pinsTabs];
@@ -1934,7 +1998,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 
     NSArray<NSView *> *tabs = self.tabStrip.tabDocument.subviews;
     NSUInteger position = [tabs indexOfObjectIdenticalTo:self.tabViews[note.identifier]] + 1;
-    NSString *message = [NSString stringWithFormat:@"%@, tab %lu of %lu", NPNoteTitle(note),
+    NSString *message = [NSString stringWithFormat:@"%@, tab %lu of %lu", [self customTitleForNote:note] ?: NPNoteTitle(note),
                          (unsigned long)position, (unsigned long)tabs.count];
     NSAccessibilityPostNotificationWithUserInfo(self.window, NSAccessibilityAnnouncementRequestedNotification, @{
         NSAccessibilityAnnouncementKey: message,
@@ -2027,7 +2091,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NPNote *placeholder = self.session.notes.count == 1 ? self.session.notes.firstObject : nil;
     NPNote *restored = [self.session restoreSavedNotes];
     if (!restored) return;
-    if (placeholder && !placeholder.dirty && !placeholder.filePath &&
+    if (placeholder && !placeholder.dirty && !placeholder.filePath && !placeholder.customTitle &&
         !placeholder.text.length && !placeholder.formatting.count) {
         [self.session.notes removeObjectIdenticalTo:placeholder];
         [self.editors[placeholder.identifier] removeFromSuperview];
@@ -2196,7 +2260,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     for (NPNote *note in self.session.notes) {
         if ([note refreshFileIfNeeded]) refreshedFile = YES;
         [self updateMarkdownRepresentationForNote:note];
-        [sources addObject:[[NPNoteSearchSource alloc] initWithNote:note text:note.text]];
+        [sources addObject:[[NPNoteSearchSource alloc] initWithNote:note text:note.text
+                                                         customTitle:[self customTitleForNote:note]]];
     }
     if (refreshedFile) [self scheduleSave];
     self.noteSearchSources = sources;
@@ -2332,12 +2397,26 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     [[self activeEditor] toggleTaskAtSelection];
 }
 
+- (void)copyMarkdown:(id)sender {
+    [[self activeEditor] copyAsMarkdown:sender];
+}
+
 - (void)pasteMarkdown:(id)sender {
     if (!self.markdownEnabled) return;
     NPLiveEditor *editor = [self activeEditor];
     if (!editor) return;
     [self.window makeFirstResponder:editor];
     [editor pasteAsMarkdown:sender];
+}
+
+- (BOOL)canInsertDateTime {
+    NPLiveEditor *editor = [self activeEditor];
+    return self.insertsDateTime && editor && self.window.isKeyWindow && self.window.firstResponder == editor && !editor.hasMarkedText;
+}
+
+- (void)insertDateTime:(id)sender {
+    if (![self canInsertDateTime]) return;
+    [[self activeEditor] insertTimestamp:NPTimestamp(NSDate.date, NSLocale.currentLocale, NSTimeZone.localTimeZone)];
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
@@ -2350,6 +2429,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         item.state = self.staysOnTop ? NSControlStateValueOn : NSControlStateValueOff;
         return self.window != nil;
     }
+    if (item.action == @selector(renameTab:)) return [self canRenameNote:item.representedObject];
     if (item.action == @selector(showFind:)) {
         BOOL settings = [self isShowingSettings];
         item.title = settings ? @"Find a Setting…" :
@@ -2367,8 +2447,10 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (item.action == @selector(exportNotes:)) return self.exportsNotes && self.session.notes.count > 0;
     if (item.action == @selector(revealInFinder:)) return [self.visibleNote existingFileURL] != nil;
     if (item.action == @selector(formatInline:)) return self.markdownEnabled && [self activeEditor].selectedRange.length > 0;
+    if (item.action == @selector(copyMarkdown:)) return [self activeEditor].canCopyMarkdown;
     if (item.action == @selector(formatBlock:)) return self.markdownEnabled && [self activeEditor] != nil;
     if (item.action == @selector(toggleTask:)) return self.checkboxesEnabled && [[self activeEditor] hasTaskAtSelection];
+    if (item.action == @selector(insertDateTime:)) return [self canInsertDateTime];
     if (item.action == @selector(changeTextSize:)) {
         CGFloat requested = item.tag ? self.editorTextSize + item.tag : NPDefaultEditorTextSize();
         return self.editorTextSize != NPConstrainEditorTextSize(requested);
@@ -2580,7 +2662,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         return YES;
     }
     NPNote *placeholder = self.session.notes.firstObject;
-    if (self.session.notes.count == 1 && !placeholder.filePath &&
+    if (self.session.notes.count == 1 && !placeholder.filePath && !placeholder.customTitle &&
         placeholder.text.length == 0 && placeholder.formatting.count == 0) {
         [self.session.notes removeAllObjects];
         [self.editors[placeholder.identifier] removeFromSuperview];
@@ -2699,6 +2781,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         return;
     }
     note.filePath = url.path;
+    note.customTitle = nil;
     note.markdownMode = markdownFile ? mode : NPMarkdownFormatted;
     note.markdownSource = markdownFile && mode != NPMarkdownLiteralText ? content : nil;
     note.dirty = NO;

@@ -23,8 +23,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)toggleInlineStyle:(NPInlineStyle)style;
 - (BOOL)hasTaskAtSelection;
 - (void)toggleTaskAtSelection;
+- (void)insertTimestamp:(NSString *)timestamp;
 - (void)configureTextSize:(CGFloat)size fontName:(nullable NSString *)fontName;
 - (void)pasteAsMarkdown:(id)sender;
+@property (nonatomic, readonly) BOOL canCopyMarkdown;
+- (void)copyAsMarkdown:(id)sender;
 @end
 
 NS_ASSUME_NONNULL_END

@@ -14,19 +14,20 @@ Use **Find a setting** to search across Settings sections. Change a setting dire
 
 | Setting | What it enables |
 | --- | --- |
-| **Markdown formatting** | Live Markdown, the Format menu’s text styles, and **Edit → Paste as Markdown**. |
+| **Markdown formatting** | Live Markdown, the Format menu’s text styles, **Edit → Copy as Markdown**, and **Edit → Paste as Markdown**. |
 | **Wrap long lines** | Fit long lines to the editor width. On by default for new installations. |
 | **Show line numbers** | Number each line beside the editor. A wrapped line keeps one number, and copied text and saved files never include them. |
 | **Check spelling as you type** | Show macOS spelling hints in new and reopened notes. Automatic correction stays off. |
 | **Make pasted URLs clickable** | Turn a pasted standalone HTTP or HTTPS address into a link, independently of Markdown. |
 | **Show word and character count** | Show the length of the current note at the bottom of the editor. Select text to count only the selection. |
+| **Insert date and time** | Add **Edit → Insert Date and Time**, which types the current date and time at the caret or over the selection. It follows the formats in **System Settings → General → Language & Region**. You can give it a shortcut under **Notepad → Settings → Shortcuts**. |
 | **Checkboxes** | Click to check or uncheck tasks, independently of Markdown. |
 | **Move completed checkboxes to the bottom** | Keep unfinished tasks above completed tasks in the same list. Requires **Checkboxes**. |
 | **Drag to reorder checklist items** | Drag the handle beside an item to move it and its nested items. Nearby rows slide aside. Requires **Checkboxes**. Undo restores the previous order. |
 
 ### Kanban board
 
-Turn on **Kanban board** under **Settings → Editing → Organization**, then choose **View → Kanban Board**. The board opens in a tab with **To Do**, **Doing**, and **Done** columns. The columns stack in a narrow window.
+Turn on **Kanban board** under **Settings → Editing → Organization**, then choose **View → Kanban Board**. The board opens in a tab with **To Do**, **Doing**, and **Done** columns, each showing how many cards it holds. The columns stack in a narrow window.
 
 Use **Add Card** to write a plain-text card in any column. Drag a card to reorder it or move it between columns. Click the card to edit it, or click its trash button to delete it after confirming. Cards and their order are saved locally and stay available when you turn the board off and back on.
 
@@ -39,6 +40,7 @@ Use **Add Card** to write a plain-text card in any column. Drag a card to reorde
 - **Drag to reorder tabs** is on by default and respects your saved preference. Drag a tab left or right in the top bar, or up or down in the sidebar. Nearby tabs slide aside, and Notepad saves the new order with your drafts. To move the current tab from the keyboard, use **Window → Move Tab Earlier** or **Move Tab Later**, even with this option off. You can give them shortcuts under **Notepad → Settings → Shortcuts**.
 - **Pinned tabs** keeps important notes in a compact group. Right-click a note tab and choose **Pin Tab**, or use the **Window** menu. Pins appear below the sidebar controls or at the left of the top tab bar. Turn off the option to return to your ordinary tab order.
 - **Duplicate tabs** adds **Duplicate Tab** to the menu you get by right-clicking a note tab. It opens a copy with the same text, formatting, and checkboxes, including edits you haven’t saved. The copy is a separate, unpinned draft, so saving it asks for a new file and leaves the original alone.
+- **Rename tabs** adds **Rename Tab…** to the menu you get by right-clicking an unsaved draft’s tab. The title appears in the tabs, **All Tabs**, and note search, and your text stays as it is. Clear it to go back to the first line. Once you save the draft, its tab shows the filename. Turning off the option shows the usual titles and keeps yours for when you turn it back on.
 - **Restore tabs and drafts on launch** is on by default and reopens your notes automatically. You can also choose **File → Restore Saved Tabs** whenever you need them.
 - **Suggest filenames for new drafts** fills in the first line of a draft as its filename the first time you save it. You can change the name before saving. Files that are already saved keep their names.
 - **Export all open notes** adds **File → Export All Open Notes…**, which saves a copy of every open note in a folder you choose, including pinned notes and edits you haven’t saved. Formatted notes are saved as Markdown and the rest keep their format. If a name is taken, Notepad adds a number instead of replacing the file. Your tabs, drafts, and original files stay as they are.
@@ -68,7 +70,7 @@ With **Markdown formatting** on, Notepad formats Markdown as you type. The **For
 | Return at the start of a heading with text | Inserts a regular line above it and preserves the heading below. |
 | `**bold**` | Bold text. You can also type two stars, put the caret between them, and start writing. |
 | `_italic_` or `__italic__` | Italic text while typing. You can also write between two prewritten underscores. |
-| `~~text~~` | Strikethrough. |
+| `~~text~~` | Strikethrough. To add or remove it on existing text, select the text and choose **Format → Strikethrough**. |
 | `>` then Space at the start of a line | Quote. |
 | `-` then Space | Bulleted list. |
 | `1.` or `1)` then Space at the start of a line | Numbered list. |
@@ -81,6 +83,8 @@ With **Markdown formatting** on, Notepad formats Markdown as you type. The **For
 Return continues an enabled list at its current level. On an empty nested item, Return moves back a level. On an empty top-level item, Return ends the list. With completed-item sorting on, changing a checkbox's state may move it within its uninterrupted task list, keeping any nested children with it.
 
 When writing between prewritten emphasis markers, press Right Arrow or Escape to finish that typing style. Live typing accepts `__italic__` as a convenience. Opening a Markdown file follows the usual convention that double underscores mean bold.
+
+**Edit → Copy as Markdown** puts the selected text on the clipboard as Markdown source, ready to paste into an issue or a README. Part of a line is copied without its heading or list marker. Ordinary **⌘C** still copies the visible text.
 
 **Edit → Paste as Markdown** formats supported Markdown from your clipboard. With **Make pasted URLs clickable** enabled, pasting a web address on its own creates a link. Links are kept with saved drafts.
 

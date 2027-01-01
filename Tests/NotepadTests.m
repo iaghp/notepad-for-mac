@@ -20,6 +20,7 @@
 #import "TabStrip.h"
 #import "TaskListEditing.h"
 #import "TextCount.h"
+#import "Timestamp.h"
 #import "WindowCursor.h"
 
 #include <signal.h>
@@ -49,6 +50,7 @@ static void Expect(BOOL condition, NSString *message) {
 
 @interface NPLiveEditor (PasteTests)
 - (void)pasteFromPasteboard:(NSPasteboard *)pasteboard;
+- (void)copyMarkdownToPasteboard:(NSPasteboard *)pasteboard;
 @end
 
 @interface NPSettingsViewController (FontPickerTests)
@@ -462,6 +464,12 @@ static void TestHeadingEditing(NPLiveEditor *editor) {
     puts("PASS heading editing");
 }
 
+static void ToggleStrikethrough(NPLiveEditor *editor) {
+    [editor.tabUndoManager beginUndoGrouping];
+    [editor toggleInlineStyle:NPInlineStrike];
+    [editor.tabUndoManager endUndoGrouping];
+}
+
 static void TestInlineFormatting(NPLiveEditor *editor) {
     Load(editor, @"**", NPBlockBody, 0);
     Select(editor, 1);
@@ -484,6 +492,66 @@ static void TestInlineFormatting(NPLiveEditor *editor) {
     Expect([editor.string isEqualToString:@"bold and done"], @"Completed Markdown emphasis is rendered in place.");
     Expect((InlineAt(editor.textStorage, 0) & NPInlineBold) != 0, @"Completed double stars apply bold styling.");
     Expect((InlineAt(editor.textStorage, 9) & NPInlineStrike) != 0, @"Completed double tildes apply strikethrough.");
+
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:NO sortCompletedTasks:NO];
+    for (NSString *source in @[@"**Buy oat milk today**", @"***Buy oat milk today***", @"Buy oat milk today", @"# Buy oat milk today"]) {
+        NPBlockStyle trailing;
+        NSAttributedString *document = NPDecodeMarkdown(source, &trailing);
+        for (NSString *passage in @[@"oat", @"at mil", @"oat milk ", document.string]) {
+            [editor loadDocument:document trailingBlock:trailing listLevel:0];
+            [editor.tabUndoManager removeAllActions];
+            NSRange selection = [editor.string rangeOfString:passage];
+            NPInlineStyle original = InlineAt(editor.textStorage, selection.location);
+            editor.selectedRange = selection;
+            ToggleStrikethrough(editor);
+            NSString *struck = NPEncodeMarkdown(editor.textStorage, trailing);
+            NSAttributedString *reopened = NPDecodeMarkdown(struck, NULL);
+            BOOL kept = [reopened.string isEqualToString:document.string];
+            for (NSUInteger index = 0; kept && index < document.length; index++) {
+                NPInlineStyle expected = original | (NSLocationInRange(index, selection) ? NPInlineStrike : 0);
+                BOOL space = [document.string characterAtIndex:index] == ' ';
+                kept = InlineAt(editor.textStorage, index) == expected && (space || InlineAt(reopened, index) == expected);
+            }
+            Expect(kept && NSEqualRanges(editor.selectedRange, selection),
+                   [NSString stringWithFormat:@"Striking “%@” in “%@” keeps the other styles and survives saving as “%@”.", passage, source, struck]);
+
+            [editor.tabUndoManager undo];
+            Expect(InlineAt(editor.textStorage, selection.location) == original, @"Undo removes the strikethrough.");
+            [editor.tabUndoManager redo];
+            Expect(InlineAt(editor.textStorage, selection.location) == (original | NPInlineStrike), @"Redo puts it back.");
+            ToggleStrikethrough(editor);
+            Expect([NPEncodeMarkdown(editor.textStorage, trailing) isEqualToString:source] &&
+                   NSEqualRanges(editor.selectedRange, selection), @"Choosing it again restores the original text.");
+        }
+    }
+
+    for (NSString *line in @[@"~10 minutes", @"10~ minutes", @"~10~", @"~~10~~ minutes", @"about ~10"]) {
+        NSString *note = [line stringByAppendingString:@"\nNext line"];
+        NSRange number = [note rangeOfString:@"10"];
+        Load(editor, note, NPBlockBody, 0);
+        editor.selectedRange = number;
+        ToggleStrikethrough(editor);
+        for (NSNumber *mode in @[@(NPMarkdownFormatted), @(NPMarkdownLiteralText)]) {
+            NSString *saved = NPEncodeMarkdownWithOptions(editor.textStorage, NPBlockBody, 0, mode.unsignedIntegerValue);
+            NSAttributedString *reopened = NPDecodeMarkdown(saved, NULL);
+            BOOL kept = [reopened.string isEqualToString:note];
+            for (NSUInteger index = 0; kept && index < note.length; index++) {
+                kept = BlockAt(reopened, index) == NPBlockBody &&
+                       InlineAt(reopened, index) == (NSLocationInRange(index, number) ? NPInlineStrike : 0);
+            }
+            Expect(kept, [NSString stringWithFormat:@"Striking “10” in “%@” survives saving as “%@”.", line, saved]);
+        }
+    }
+    NSAttributedString *bold = NPDecodeMarkdown(@"\\***bold**", NULL);
+    Expect([bold.string isEqualToString:@"*bold"] && InlineAt(bold, 0) == 0 && InlineAt(bold, 1) == NPInlineBold,
+           @"An escaped marker can touch the style after it.");
+
+    [editor configureMarkdownEnabled:NO checkboxesEnabled:NO sortCompletedTasks:NO];
+    Load(editor, @"Plain", NPBlockBody, 0);
+    editor.selectedRange = NSMakeRange(0, 5);
+    [editor toggleInlineStyle:NPInlineStrike];
+    Expect(!InlineAt(editor.textStorage, 0) && !editor.tabUndoManager.canUndo, @"Strikethrough needs Markdown formatting.");
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:NO];
     puts("PASS inline formatting");
 }
 
@@ -1022,6 +1090,123 @@ static void TestMarkdownAndSnapshots(void) {
 }
 
 
+static NSString *CopiedMarkdown(NPLiveEditor *editor, NSPasteboard *pasteboard, NSString *passage) {
+    [editor setSelectedRange:[editor.string rangeOfString:passage]];
+    [editor copyMarkdownToPasteboard:pasteboard];
+    return [pasteboard stringForType:NSPasteboardTypeString];
+}
+
+static void TestCopyAsMarkdown(NPLiveEditor *editor) {
+    NSView *container = editor.superview;
+    TabHoverTestWindow *window = [[TabHoverTestWindow alloc] initWithContentRect:container.bounds styleMask:NSWindowStyleMaskTitled
+                                                                         backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.testKeyWindow = YES;
+    [window.contentView addSubview:editor];
+    [window makeFirstResponder:editor];
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:NO];
+    NSPasteboard *pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    NSString *source = @"## Trip plan\n"
+        "A **very important** note, ~~old~~ text and [the map](<https://example.com/a>).\n"
+        "- [ ] Pack\n    - [x] Shoes\n        - [ ] Laces\n    - [ ] Coat\n- [ ] Leave\n\n"
+        "3. Third\n4. Fourth\n    1. Inner\n    2. Outer\n5. Fifth\n"
+        "> Quoted\n```sh\nnpm install\nnpm *test*\n```\nThe end";
+    NPBlockStyle trailing;
+    NSUInteger level;
+    NSAttributedString *document = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+    [editor loadDocument:document trailingBlock:trailing listLevel:level];
+    [editor.tabUndoManager removeAllActions];
+    NSAttributedString *before = [editor.textStorage copy];
+    Expect([CopiedMarkdown(editor, pasteboard, editor.string) isEqualToString:source],
+           @"Copying the whole note gives its Markdown source.");
+    Expect(NSEqualRanges(editor.selectedRange, NSMakeRange(0, editor.string.length)) && !editor.tabUndoManager.canUndo &&
+           [editor.textStorage isEqualToAttributedString:before],
+           @"Copying keeps the note, the selection and the undo history.");
+
+    NSArray<NSArray<NSString *> *> *passages = @[
+        @[@"Trip plan", @"## Trip plan"],
+        @[@"Trip", @"Trip"],
+        @[@"plan\nA", @"plan\nA"],
+        @[@"important note", @"**important** note"],
+        @[@"map", @"[map](<https://example.com/a>)"],
+        @[@"Pack\n", @"- [ ] Pack\n"],
+        @[@"Pac", @"Pac"],
+        @[@"Shoes\nLaces\nCoat", @"- [x] Shoes\n    - [ ] Laces\n- [ ] Coat"],
+        @[@"Laces\nCoat\nLeave", @"- [ ] Laces\n- [ ] Coat\n- [ ] Leave"],
+        @[@"hoes\nLaces", @"hoes\n- [ ] Laces"],
+        @[@"Fourth\nInn", @"4. Fourth\n    1. Inn"],
+        @[@"Outer\nFifth", @"2. Outer\n5. Fifth"],
+        @[@"Inner\nOuter\nFifth", @"1. Inner\n2. Outer\n5. Fifth"],
+        @[@"Quoted", @"> Quoted"],
+        @[@"*test*", @"*test*"],
+        @[@"npm *test*", @"```sh\nnpm *test*\n```"],
+        @[@"install\nnpm", @"```sh\ninstall\nnpm\n```"],
+    ];
+    for (NSArray<NSString *> *passage in passages) {
+        NSString *copied = CopiedMarkdown(editor, pasteboard, passage[0]);
+        Expect([copied isEqualToString:passage[1]],
+               [NSString stringWithFormat:@"Copying “%@” gives “%@”, not “%@”.", passage[0], passage[1], copied]);
+    }
+
+    NSRange first = [editor.string rangeOfString:@"Trip plan"];
+    NSRange second = [editor.string rangeOfString:@"Quoted"];
+    editor.selectedRanges = @[[NSValue valueWithRange:first], [NSValue valueWithRange:second]];
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect([[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"## Trip plan\n> Quoted"],
+           @"Separate selections are copied on their own lines.");
+
+    Select(editor, 3);
+    [editor copyMarkdownToPasteboard:pasteboard];
+    [editor setSelectedRange:first];
+    [editor configureMarkdownEnabled:NO checkboxesEnabled:YES sortCompletedTasks:NO];
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect([[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"## Trip plan\n> Quoted"],
+           @"An empty selection or disabled Markdown leaves the clipboard alone.");
+
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:NO sortCompletedTasks:NO];
+    document = NPDecodeMarkdownWithOptions(@"# Tasks\n- [x] Literal **task**", &trailing, &level, NO);
+    [editor loadDocument:document trailingBlock:trailing listLevel:level];
+    Expect([CopiedMarkdown(editor, pasteboard, @"- [x] Literal **task**") isEqualToString:@"- [x] Literal **task**"],
+           @"Task syntax stays as typed with checkboxes off.");
+
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:NO];
+    Load(editor, @"One\r\nTwo\r\nThree", NPBlockNumbered, 0);
+    Expect([CopiedMarkdown(editor, pasteboard, @"Two\r\nThree") isEqualToString:@"2. Two\r\n3. Three"],
+           @"Numbered items keep the numbers shown in the note.");
+    Load(editor, @"Sum: 2 * 3 * 4", NPBlockBody, 0);
+    Expect([CopiedMarkdown(editor, pasteboard, @"2 * 3 * 4") isEqualToString:@"2 \\* 3 \\* 4"],
+           @"Literal punctuation is escaped.");
+    Load(editor, @"Use ``` for a fence\n~~~ also works\n```\n*code*\n```", NPBlockBody, 0);
+    Expect([CopiedMarkdown(editor, pasteboard, @"```") isEqualToString:@"\\`\\`\\`"] &&
+           [CopiedMarkdown(editor, pasteboard, @"``` for a fence\n~~~") isEqualToString:@"\\`\\`\\` for a fence\n\\~\\~\\~"],
+           @"Part of a line doesn’t open a code fence.");
+    Expect([CopiedMarkdown(editor, pasteboard, @"```\n*code*\n```") isEqualToString:@"```\n*code*\n```"],
+           @"A fence typed as text is copied as it is.");
+
+    Load(editor, @"Sample", NPBlockBody, 0);
+    editor.selectedRange = NSMakeRange(0, 6);
+    [pasteboard clearContents];
+    [pasteboard setString:@"Kept" forType:NSPasteboardTypeString];
+    NSSearchField *search = [[NSSearchField alloc] initWithFrame:NSMakeRect(0, 0, 200, 24)];
+    [window.contentView addSubview:search];
+    Expect(editor.canCopyMarkdown && [window makeFirstResponder:search] && !editor.canCopyMarkdown && editor.selectedRange.length == 6,
+           @"Copying is unavailable while the search field has the cursor.");
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect([[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"Kept"], @"Searching leaves the clipboard alone.");
+    [window makeFirstResponder:editor];
+    window.testKeyWindow = NO;
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect(!editor.canCopyMarkdown && [[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"Kept"],
+           @"Copying needs the note window to be key.");
+    window.testKeyWindow = YES;
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect([[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"Sample"], @"Copying works again back in the note.");
+    [container addSubview:editor];
+    [container.window makeFirstResponder:editor];
+    [pasteboard releaseGlobally];
+    puts("PASS copy as Markdown");
+}
+
 static void TestImportedListNumbers(NPLiveEditor *editor) {
     [editor configureMarkdownEnabled:YES checkboxesEnabled:NO sortCompletedTasks:NO];
     NSString *source = @"10. Buy milk\n11. Buy bread\n";
@@ -1451,6 +1636,60 @@ static void TestTextCount(void) {
     puts("PASS word and character counts");
 }
 
+static void InsertTimestamp(NPLiveEditor *editor, NSString *timestamp) {
+    [editor.tabUndoManager beginUndoGrouping];
+    [editor insertTimestamp:timestamp];
+    [editor.tabUndoManager endUndoGrouping];
+}
+
+static void TestTimestamp(NPLiveEditor *editor) {
+    NSDate *date = [NSDate dateWithTimeIntervalSince1970:1798738500];
+    NSTimeZone *utc = [NSTimeZone timeZoneForSecondsFromGMT:0];
+    NSString *american = NPTimestamp(date, [NSLocale localeWithLocaleIdentifier:@"en_US"], utc);
+    NSString *german = NPTimestamp(date, [NSLocale localeWithLocaleIdentifier:@"de_DE"], utc);
+    Expect([american isEqualToString:@"12/31/26, 5:35 PM"] && [german isEqualToString:@"31.12.26, 17:35"],
+           [NSString stringWithFormat:@"The date and time follow the locale. Got “%@” and “%@”.", american, german]);
+    NSString *later = NPTimestamp(date, [NSLocale localeWithLocaleIdentifier:@"de_DE"], [NSTimeZone timeZoneForSecondsFromGMT:9 * 3600]);
+    Expect([later isEqualToString:@"01.01.27, 02:35"], @"The date and time follow the time zone.");
+
+    [editor configureMarkdownEnabled:NO checkboxesEnabled:NO sortCompletedTasks:NO];
+    Load(editor, @"Call:  with Sam", NPBlockBody, 0);
+    Select(editor, 6);
+    InsertTimestamp(editor, american);
+    NSString *inserted = [NSString stringWithFormat:@"Call: %@ with Sam", american];
+    Expect([editor.string isEqualToString:inserted] && editor.formattingSnapshot.count == 0 &&
+           NSEqualRanges(editor.selectedRange, NSMakeRange(6 + american.length, 0)),
+           @"The date and time go in at the caret, which moves after them.");
+    [editor.tabUndoManager undo];
+    Expect([editor.string isEqualToString:@"Call:  with Sam"] && editor.selectedRange.location == 6 && !editor.tabUndoManager.canUndo,
+           @"One Undo removes the date and time.");
+    [editor.tabUndoManager redo];
+    Expect([editor.string isEqualToString:inserted], @"Redo puts the same date and time back.");
+
+    Load(editor, @"Met on DATE at noon", NPBlockBody, 0);
+    editor.selectedRange = [editor.string rangeOfString:@"DATE"];
+    InsertTimestamp(editor, german);
+    Expect([editor.string isEqualToString:@"Met on 31.12.26, 17:35 at noon"] &&
+           editor.selectedRange.location == NSMaxRange([editor.string rangeOfString:german]),
+           @"The date and time replace the selection.");
+    [editor.tabUndoManager undo];
+    Expect([editor.string isEqualToString:@"Met on DATE at noon"] &&
+           NSEqualRanges(editor.selectedRange, [editor.string rangeOfString:@"DATE"]),
+           @"Undo restores the replaced text and its selection.");
+
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:NO];
+    NSString *czech = NPTimestamp(date, [NSLocale localeWithLocaleIdentifier:@"cs_CZ"], utc);
+    for (NSNumber *style in @[@(NPBlockBody), @(NPBlockHeading1), @(NPBlockBullet), @(NPBlockTaskUnchecked)]) {
+        Load(editor, @"", style.unsignedIntegerValue, 0);
+        InsertTimestamp(editor, czech);
+        NSAttributedString *reopened = NPDecodeMarkdown(NPEncodeMarkdown(editor.textStorage, TrailingBlock(editor)), NULL);
+        Expect([editor.string isEqualToString:czech] && BlockAt(editor.textStorage, 0) == style.unsignedIntegerValue &&
+               [reopened.string isEqualToString:czech] && BlockAt(reopened, 0) == style.unsignedIntegerValue,
+               [NSString stringWithFormat:@"“%@” keeps its line’s style and survives saving as Markdown.", czech]);
+    }
+    puts("PASS date and time");
+}
+
 static void ExpectFilename(NSString *text, NSString *extension, NSString *expected, NSString *message) {
     NSString *name = NPSuggestedFilename(text, extension);
     Expect([name isEqualToString:expected], [NSString stringWithFormat:@"%@ Got “%@”.", message, name]);
@@ -1698,10 +1937,12 @@ static void TestSettingsDefaults(void) {
            [[defaults objectForKey:NPAlwaysOnTopDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPPinTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPDuplicateTabsDefaultsKey] isEqual:@NO] &&
+           [[defaults objectForKey:NPRenameTabsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPSearchAcrossNotesDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPClickablePastedURLsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPLineNumbersDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPTextCountDefaultsKey] isEqual:@NO] &&
+           [[defaults objectForKey:NPInsertDateTimeDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPKanbanEnabledDefaultsKey] isEqual:@NO],
            @"Feature settings default to off.");
     Expect([defaults integerForKey:NPThemeDefaultsKey] == NPThemeSystem &&
@@ -2605,6 +2846,131 @@ static void TestFileTextFormatRoundTrip(void) {
     puts("PASS file encoding and line endings");
 }
 
+static NSArray<NPNoteSearchGroup *> *SearchWithTitles(NSArray<NPNote *> *notes, NSString *query) {
+    NSMutableArray<NPNoteSearchSource *> *sources = [NSMutableArray array];
+    for (NPNote *note in notes) {
+        [sources addObject:[[NPNoteSearchSource alloc] initWithNote:note text:note.text customTitle:note.customTitle]];
+    }
+    return NPSearchNotesPage(sources, query, [NPNoteSearchCursor new], 100, nil).groups;
+}
+
+static void TestCustomTitles(void) {
+    NSFileManager *manager = NSFileManager.defaultManager;
+    NSURL *root = [manager.temporaryDirectory URLByAppendingPathComponent:NSUUID.UUID.UUIDString isDirectory:YES];
+    NSURL *url = [root URLByAppendingPathComponent:@"session.json"];
+    Expect([manager createDirectoryAtURL:root withIntermediateDirectories:YES attributes:nil error:NULL], @"Create a session folder.");
+
+    NPSession *session = [NPSession new];
+    NPNote *trip = DraftWithText(@"Monday\nPack for Lisbon");
+    NPNote *meeting = DraftWithText(@"Monday\nAgenda");
+    trip.customTitle = @"  Travel\nplan ";
+    meeting.customTitle = @"Team meeting";
+    [session.notes addObjectsFromArray:@[trip, meeting]];
+    Expect([trip.customTitle isEqualToString:@"Travel plan"] && [trip.text isEqualToString:@"Monday\nPack for Lisbon"],
+           @"A title is kept on one line and leaves the text alone.");
+
+    NSArray<NPNoteSearchGroup *> *groups = SearchWithTitles(session.notes, @"travel");
+    NPNoteSearchGroup *group = groups.firstObject;
+    Expect(groups.count == 1 && group.note == trip && [group.title isEqualToString:@"Travel plan"] &&
+           NSEqualRanges(group.titleMatchRange, NSMakeRange(0, 6)) && !group.matches.count && !group.titleEditorMatch,
+           @"A match on the title alone finds the note without a place in its text.");
+    groups = SearchWithTitles(session.notes, @"monday");
+    Expect(groups.count == 2 && !groups[0].titleMatched && groups[0].matches.count == 1 &&
+           [groups[1].title isEqualToString:@"Team meeting"], @"The first line is still found as text.");
+    trip.text = @"Travel light";
+    group = SearchWithTitles(@[trip], @"travel").firstObject;
+    Expect(group.titleMatched && !group.titleEditorMatch && group.matches.count == 1,
+           @"A title that shares a word with the text doesn’t point at it.");
+    group = NPSearchNotes(@[trip], @"travel").firstObject;
+    Expect([group.title isEqualToString:@"Travel light"] && group.titleEditorMatch, @"Without the option, search uses the first line.");
+
+    NPNote *copy = [session duplicateNote:trip];
+    Expect([copy.customTitle isEqualToString:@"Travel plan"], @"A duplicate keeps the title.");
+    [session.notes removeObject:copy];
+    [session recordClosedNote:meeting];
+    [session.notes removeObject:meeting];
+    NPNote *blank = [NPNote new];
+    blank.customTitle = @"Groceries";
+    [session.notes addObject:blank];
+    session.selectedID = blank.identifier;
+    NPNote *added = [session noteForNewTab];
+    Expect(added != blank, @"A new tab doesn’t reuse a blank draft that has a title.");
+    [session.notes removeObject:added];
+
+    Expect([session writeToURL:url error:NULL], @"Save the titles.");
+    NPSession *restored = [NPSession loadFromURL:url error:NULL];
+    Expect(restored.notes.count == 2 && [restored.notes[0].customTitle isEqualToString:@"Travel plan"] &&
+           [restored.notes[1].customTitle isEqualToString:@"Groceries"], @"Titles survive a relaunch.");
+    Expect([[restored reopenLastClosedNote].customTitle isEqualToString:@"Team meeting"], @"A reopened tab keeps its title.");
+    [restored recordClosedNote:restored.notes[1]];
+    Expect([restored.closedNotes.lastObject.customTitle isEqualToString:@"Groceries"], @"A blank draft with a title can be reopened.");
+    [restored deferOpenNotes];
+    Expect(restored.savedNotes.count == 3, @"Saved tabs include a blank draft with a title.");
+
+    blank.pinned = YES;
+    trip.pinned = YES;
+    Expect([session writeToURL:url error:NULL] && [NPSession loadFromURL:url error:NULL].notes[1].pinned,
+           @"A blank draft with a title stays pinned after a relaunch.");
+    blank.customTitle = nil;
+    trip.customTitle = @" \n ";
+    Expect(!blank.pinned && trip.pinned, @"Clearing the title unpins a blank draft and leaves other pins alone.");
+    blank.customTitle = @"Groceries";
+    Expect(!trip.customTitle && [NPNoteTitle(trip) isEqualToString:@"Travel light"], @"Clearing the title restores the first line.");
+
+    NSMutableDictionary *older = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:url]
+                                                                 options:NSJSONReadingMutableContainers error:NULL];
+    [older[@"notes"][0] removeObjectForKey:@"customTitle"];
+    older[@"notes"][1][@"filePath"] = [root URLByAppendingPathComponent:@"groceries.txt"].path;
+    Expect([[NSJSONSerialization dataWithJSONObject:older options:0 error:NULL] writeToURL:url atomically:YES],
+           @"Write a session without titles.");
+    restored = [NPSession loadFromURL:url error:NULL];
+    Expect(restored.notes.count == 2 && !restored.notes[0].customTitle && [restored.notes[0].text isEqualToString:@"Travel light"],
+           @"A draft from an older session loads without a title.");
+    Expect(!restored.notes[1].customTitle && [NPNoteTitle(restored.notes[1]) isEqualToString:@"groceries.txt"],
+           @"A saved file keeps its filename as the title.");
+    [manager removeItemAtURL:root error:NULL];
+    puts("PASS custom tab titles");
+}
+
+static void TestClearedTitlePlaceholders(void) {
+    for (NSNumber *renamedIsSelected in @[@NO, @YES]) {
+        NPSession *session = [NPSession new];
+        NPNote *plan = [session noteForNewTab];
+        plan.customTitle = @"Plan";
+        session.selectedID = plan.identifier;
+        NPNote *second = [session noteForNewTab];
+        NPNote *written = DraftWithText(@"Shopping");
+        NPNote *edited = [NPNote new];
+        edited.dirty = YES;
+        NPNote *titled = [NPNote new];
+        titled.customTitle = @"Ideas";
+        NPNote *formatted = [NPNote new];
+        formatted.formatting = @{@"blocks": @[@[@0, @0, @(NPBlockHeading1)]]};
+        [session.notes addObjectsFromArray:@[written, edited, titled, formatted]];
+        Expect(second != plan && [session removeExtraPlaceholders].count == 0 && session.notes.count == 6,
+               @"A blank tab with a title is kept next to a new one.");
+
+        NPNote *kept = renamedIsSelected.boolValue ? plan : second;
+        NPNote *extra = renamedIsSelected.boolValue ? second : plan;
+        session.selectedID = kept.identifier;
+        plan.customTitle = @"";
+        Expect([[session removeExtraPlaceholders] isEqualToArray:@[extra]] &&
+               [session.notes isEqualToArray:@[kept, written, edited, titled, formatted]],
+               @"Clearing the title keeps the selected blank tab and every draft with content, edits or a title.");
+        Expect([session noteForNewTab] == kept && session.notes.count == 5, @"The next new tab reuses the blank one.");
+    }
+
+    NPSession *session = [NPSession new];
+    NPNote *written = DraftWithText(@"Shopping");
+    NPNote *first = [NPNote new];
+    [session.notes addObjectsFromArray:@[written, first, [NPNote new]]];
+    session.selectedID = written.identifier;
+    [session removeExtraPlaceholders];
+    Expect([session.notes isEqualToArray:@[written, first]] && [session.selectedID isEqualToString:written.identifier],
+           @"One blank tab stays when a draft is selected.");
+    puts("PASS blank tabs after clearing a title");
+}
+
 static void TestPinnedNotes(void) {
     NPSession *session = [NPSession new];
     NPNote *first = [NPNote new];
@@ -3226,6 +3592,21 @@ static void TestChecklistDragSetting(void) {
     [defaults removePersistentDomainForName:suite];
 }
 
+static NSString *KanbanTitles(NSView *view) {
+    NSMutableArray<NSString *> *titles = [NSMutableArray array];
+    for (NSUInteger column = 0; column < NPKanbanColumnCount; column++) {
+        NSTextField *title = (NSTextField *)ViewWithIdentifier(view, [NSString stringWithFormat:@"NotepadKanbanColumnTitle%lu", (unsigned long)column]);
+        NSView *add = ViewWithIdentifier(view, [NSString stringWithFormat:@"NotepadKanbanAddCard%lu", (unsigned long)column]);
+        NSRect titleRect = [title alignmentRectForFrame:title.frame];
+        NSRect addRect = [add alignmentRectForFrame:add.frame];
+        Expect(NSWidth(titleRect) >= title.intrinsicContentSize.width - 1 && NSMaxX(titleRect) <= NSMinX(addRect),
+               [NSString stringWithFormat:@"“%@” fits beside Add Card (%@, %@, needs %.1f).", title.stringValue,
+                NSStringFromRect(titleRect), NSStringFromRect(addRect), title.intrinsicContentSize.width]);
+        [titles addObject:title.stringValue];
+    }
+    return [titles componentsJoinedByString:@", "];
+}
+
 static void TestKanbanColumnLayout(void) {
     NPKanbanBoard *board = [NPKanbanBoard new];
     NPKanbanView *view = [[NPKanbanView alloc] initWithBoard:board update:^BOOL(BOOL (^change)(NPKanbanBoard *)) {
@@ -3244,6 +3625,7 @@ static void TestKanbanColumnLayout(void) {
     CGFloat empty = NSHeight(todo.frame);
     Expect(empty > 0 && fabs(NSHeight(doing.frame) - empty) < 1 && fabs(NSHeight(done.frame) - empty) < 1,
            @"Empty Kanban panels show their headers and have equal heights.");
+    Expect([KanbanTitles(view) isEqualToString:@"To Do (0), Doing (0), Done (0)"], @"Empty columns count zero cards.");
 
     for (NSUInteger index = 0; index < 6; index++) {
         [board addCard:[NSString stringWithFormat:@"Card %lu", (unsigned long)index] toColumn:NPKanbanColumnToDo];
@@ -3253,6 +3635,7 @@ static void TestKanbanColumnLayout(void) {
     CGFloat full = NSHeight(todo.frame);
     Expect(full > empty + 50 && fabs(NSHeight(doing.frame) - empty) < 1 && fabs(NSHeight(done.frame) - empty) < 1,
            @"Adding cards grows their own panel without stretching empty neighbors.");
+    Expect([KanbanTitles(view) isEqualToString:@"To Do (6), Doing (0), Done (0)"], @"Added cards are counted.");
     Expect(fabs(NSMaxY([view convertRect:todo.bounds fromView:todo]) -
                 NSMaxY([view convertRect:done.bounds fromView:done])) < 1,
            @"Different-height panels align at the top in the wide board.");
@@ -3262,6 +3645,7 @@ static void TestKanbanColumnLayout(void) {
     [view layoutSubtreeIfNeeded];
     Expect(NSHeight(todo.frame) < full && NSHeight(doing.frame) > empty && fabs(NSHeight(done.frame) - empty) < 1,
            @"Moving a card resizes both affected panels and leaves the third alone.");
+    Expect([KanbanTitles(view) isEqualToString:@"To Do (5), Doing (1), Done (0)"], @"Moving a card updates both counts.");
 
     [board removeCardAtIndex:0 inColumn:NPKanbanColumnDoing];
     [view refreshWithBoard:board];
@@ -3270,6 +3654,7 @@ static void TestKanbanColumnLayout(void) {
     Expect(NSHeight(todo.frame) > empty && fabs(NSHeight(doing.frame) - empty) < 1 &&
            fabs(NSHeight(done.frame) - empty) < 1 && fabs(NSWidth(todo.frame) - NSWidth(done.frame)) < 1,
            @"Deleting cards and stacking the panels preserves their independent heights.");
+    Expect([KanbanTitles(view) isEqualToString:@"To Do (5), Doing (0), Done (0)"], @"Deleting a card lowers its column’s count.");
     [window close];
     puts("PASS Kanban column layout");
 }
@@ -3599,6 +3984,27 @@ static void TestNarrowAppearanceSettings(void) {
     puts("PASS narrow Appearance layout");
 }
 
+static NSButton *ButtonWithTitle(NSView *view, NSString *title) {
+    if ([view isKindOfClass:NSButton.class] && [((NSButton *)view).title isEqualToString:title]) return (NSButton *)view;
+    for (NSView *subview in view.subviews) {
+        NSButton *button = ButtonWithTitle(subview, title);
+        if (button) return button;
+    }
+    return nil;
+}
+
+static void AnswerSheet(NSWindow *window, NSButton *control, NSString *answer) {
+    [control sendAction:control.action to:control.target];
+    NSButton *button = ButtonWithTitle(window.attachedSheet.contentView, answer);
+    Expect(button != nil, [NSString stringWithFormat:@"The sheet offers %@.", answer]);
+    [button performClick:nil];
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+    while (window.attachedSheet && deadline.timeIntervalSinceNow > 0) {
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
+    Expect(!window.attachedSheet, @"Answering closes the sheet.");
+}
+
 static void TestKeyboardShortcuts(void) {
     NSString *suite = [@"org.example.notepad.shortcut-tests." stringByAppendingString:NSUUID.UUID.UUIDString];
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:suite];
@@ -3658,6 +4064,17 @@ static void TestKeyboardShortcuts(void) {
     [reset sendAction:reset.action to:reset.target];
     Expect(!NPShortcutIsCustomized(newTab, defaults) && [((NSButton *)recorder).title containsString:@"⌘T"],
            @"Resetting the row restores the saved binding and displayed shortcut.");
+
+    NSButton *resetAll = (NSButton *)SettingsControlInView(settings.view, @"NotepadResetAllShortcuts");
+    Expect(!resetAll.enabled, @"Reset All is unavailable when nothing is customized.");
+    Expect(NPSetShortcut(newTab, @"j", modifiers, defaults, &problem) && NPSetShortcut(find, @"k", modifiers, defaults, &problem) &&
+           resetAll.enabled, @"Customize two shortcuts.");
+    AnswerSheet(window, resetAll, @"Cancel");
+    Expect(NPShortcutIsCustomized(newTab, defaults) && NPShortcutIsCustomized(find, defaults) && resetAll.enabled &&
+           [((NSButton *)recorder).title containsString:@"J"], @"Canceling keeps the saved and displayed shortcuts.");
+    AnswerSheet(window, resetAll, @"Reset All Shortcuts");
+    Expect(!NPShortcutIsCustomized(newTab, defaults) && !NPShortcutIsCustomized(find, defaults) && !resetAll.enabled &&
+           [((NSButton *)recorder).title containsString:@"⌘T"], @"Confirming restores every shortcut and updates Settings.");
     [window close];
     [defaults removePersistentDomainForName:suite];
     puts("PASS keyboard shortcut defaults, conflicts, persistence, reset, and settings");
@@ -5023,6 +5440,7 @@ int main(void) {
         TestTabClickAndDrag(YES);
         TestOptionalEditorFeatures(editor);
         TestPastedURLs(editor);
+        TestTimestamp(editor);
         TestEditorFontChoice(editor);
         [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:YES];
         TestHeadingEditing(editor);
@@ -5038,6 +5456,7 @@ int main(void) {
         TestScrolledCheckboxCursor();
         TestMarkdownAndSnapshots();
         TestImportedListNumbers(editor);
+        TestCopyAsMarkdown(editor);
         TestMarkdownSourcePreservedOnSave();
         TestMarkdownModeForFileNotes();
         TestMarkdownFileTaskMarkers();
@@ -5052,6 +5471,8 @@ int main(void) {
         TestExistingFileURL();
         TestRestoredFileRefresh();
         TestFileTextFormatRoundTrip();
+        TestCustomTitles();
+        TestClearedTitlePlaceholders();
         TestPinnedNotes();
         TestKanbanColumnLayout();
         TestKanbanRoundTrip();

@@ -23,6 +23,8 @@ NS_ASSUME_NONNULL_BEGIN
 // Capture the note's text and title metadata on the main thread before scheduling a search.
 @interface NPNoteSearchSource : NSObject
 - (instancetype)initWithNote:(NPNote *)note text:(NSString *)text;
+// A custom title replaces the one taken from the filename or text.
+- (instancetype)initWithNote:(NPNote *)note text:(NSString *)text customTitle:(nullable NSString *)customTitle;
 @end
 
 @interface NPNoteSearchCursor : NSObject

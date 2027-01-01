@@ -547,8 +547,9 @@ static void CopyListMarker(NSAttributedString *source, NSUInteger position,
         if (next) [replacement addAttribute:NPInlineStyleAttribute value:@(next) range:range];
         else [replacement removeAttribute:NPInlineStyleAttribute range:range];
     }];
+    NSString *name = style == NPInlineBold ? @"Bold" : style == NPInlineStrike ? @"Strikethrough" : @"Italic";
     [self replaceRange:selection withAttributedText:replacement trailingBlock:self.trailingBlock
-              selection:selection actionName:style == NPInlineBold ? @"Bold" : @"Italic"];
+              selection:selection actionName:name];
 }
 
 - (BOOL)changeListLevelBy:(NSInteger)delta {
@@ -951,6 +952,15 @@ static void CopyListMarker(NSAttributedString *source, NSUInteger position,
               selection:NSMakeRange(selection.location + replacement.length, 0) actionName:@"Paste"];
 }
 
+- (void)insertTimestamp:(NSString *)timestamp {
+    NSRange selection = self.selectedRange;
+    if (selection.location == NSNotFound) return;
+    [self refreshTypingAttributes];
+    NSAttributedString *replacement = [[NSAttributedString alloc] initWithString:timestamp attributes:self.typingAttributes];
+    [self replaceRange:selection withAttributedText:replacement trailingBlock:self.trailingBlock listLevel:self.trailingListLevel
+              selection:NSMakeRange(selection.location + replacement.length, 0) actionName:@"Insert Date and Time"];
+}
+
 - (void)pasteLiteralText:(NSString *)plain {
     if ([plain rangeOfCharacterFromSet:NSCharacterSet.newlineCharacterSet].location == NSNotFound) {
         [self refreshTypingAttributes];
@@ -991,6 +1001,26 @@ static void CopyListMarker(NSAttributedString *source, NSUInteger position,
     NPBlockStyle trailing = NSMaxRange(selection) == self.string.length ? NPBlockBody : self.trailingBlock;
     [self replaceRange:selection withAttributedText:replacement trailingBlock:trailing
               selection:NSMakeRange(selection.location + plain.length, 0) actionName:@"Paste"];
+}
+
+// The selection stays highlighted while another field or window has the keyboard.
+- (BOOL)canCopyMarkdown {
+    return self.markdownEnabled && self.selectedRange.length && self.window.isKeyWindow && self.window.firstResponder == self;
+}
+
+- (void)copyAsMarkdown:(id)sender {
+    [self copyMarkdownToPasteboard:NSPasteboard.generalPasteboard];
+}
+
+- (void)copyMarkdownToPasteboard:(NSPasteboard *)pasteboard {
+    if (!self.canCopyMarkdown) return;
+    NPMarkdownTextMode mode = self.checkboxesEnabled ? NPMarkdownFormatted : NPMarkdownLiteralTasks;
+    NSMutableArray<NSString *> *passages = [NSMutableArray array];
+    for (NSValue *range in self.selectedRanges) {
+        [passages addObject:NPEncodeMarkdownSelection(self.textStorage, range.rangeValue, mode)];
+    }
+    [pasteboard clearContents];
+    [pasteboard setString:[passages componentsJoinedByString:@"\n"] forType:NSPasteboardTypeString];
 }
 
 - (void)pasteAsMarkdown:(id)sender {

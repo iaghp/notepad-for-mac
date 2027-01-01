@@ -13,6 +13,8 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 
 @property (nonatomic, copy) NSString *identifier;
 @property (nonatomic, copy) NSString *text;
+// Shown instead of the first line. Only drafts have one, and a blank title is stored as nil.
+@property (nonatomic, copy, nullable) NSString *customTitle;
 @property (nonatomic, copy, nullable) NSString *filePath;
 @property (nonatomic, copy, nullable) NSDate *fileModificationDate;
 @property (nonatomic, copy, readonly, nullable) NSData *fileContentDigest;
@@ -58,6 +60,8 @@ typedef NS_ENUM(NSInteger, NPFileReadResult) {
 @property (nonatomic) BOOL wrapsLines;
 
 - (NPNote *)noteForNewTab;
+// Keeps one untouched blank note, the selected one if possible, and returns the others.
+- (NSArray<NPNote *> *)removeExtraPlaceholders;
 // Adds an unsaved draft with the same content. The copy has no file or pin.
 - (NPNote *)duplicateNote:(NPNote *)note;
 // Resolve the chosen path, returning nil if another open tab already owns it.

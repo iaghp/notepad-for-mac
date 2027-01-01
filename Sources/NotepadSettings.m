@@ -22,11 +22,13 @@ NSString *const NPShowTabsInSidebarDefaultsKey = @"NotepadShowTabsInSidebar";
 NSString *const NPDragToReorderTabsDefaultsKey = @"NotepadDragToReorderTabs";
 NSString *const NPPinTabsDefaultsKey = @"NotepadPinTabs";
 NSString *const NPDuplicateTabsDefaultsKey = @"NotepadDuplicateTabs";
+NSString *const NPRenameTabsDefaultsKey = @"NotepadRenameTabs";
 NSString *const NPSearchAcrossNotesDefaultsKey = @"NotepadSearchAcrossNotes";
 NSString *const NPSpellCheckDefaultsKey = @"NotepadSpellCheck";
 NSString *const NPClickablePastedURLsDefaultsKey = @"NotepadClickablePastedURLs";
 NSString *const NPLineNumbersDefaultsKey = @"NotepadLineNumbers";
 NSString *const NPTextCountDefaultsKey = @"NotepadTextCount";
+NSString *const NPInsertDateTimeDefaultsKey = @"NotepadInsertDateTime";
 NSString *const NPKanbanEnabledDefaultsKey = @"NotepadKanbanEnabled";
 
 static NSString *const NPLegacyCustomThemeEnabledDefaultsKey = @"NotepadCustomThemeEnabled";
@@ -96,11 +98,13 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
         NPDragToReorderTabsDefaultsKey: @YES,
         NPPinTabsDefaultsKey: @NO,
         NPDuplicateTabsDefaultsKey: @NO,
+        NPRenameTabsDefaultsKey: @NO,
         NPSearchAcrossNotesDefaultsKey: @NO,
         NPSpellCheckDefaultsKey: @NO,
         NPClickablePastedURLsDefaultsKey: @NO,
         NPLineNumbersDefaultsKey: @NO,
         NPTextCountDefaultsKey: @NO,
+        NPInsertDateTimeDefaultsKey: @NO,
         NPKanbanEnabledDefaultsKey: @NO,
     }];
 }
@@ -1428,7 +1432,14 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
 
 - (void)resetAllShortcuts:(NSButton *)sender {
     [self finishRecordingShortcut];
-    NPResetAllShortcuts(self.defaults);
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"Reset all keyboard shortcuts?";
+    alert.informativeText = @"This restores all default key combinations.";
+    [alert addButtonWithTitle:@"Cancel"];
+    [alert addButtonWithTitle:@"Reset All Shortcuts"];
+    [alert beginSheetModalForWindow:self.view.window completionHandler:^(NSModalResponse response) {
+        if (response == NSAlertSecondButtonReturn) NPResetAllShortcuts(self.defaults);
+    }];
 }
 
 - (NSArray<NPSettingsSection *> *)buildSections {
@@ -1445,6 +1456,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *pastedURLs = [self switchWithKey:NPClickablePastedURLsDefaultsKey];
     NPSettingsToggle *lineNumbers = [self switchWithKey:NPLineNumbersDefaultsKey];
     NPSettingsToggle *textCount = [self switchWithKey:NPTextCountDefaultsKey];
+    NPSettingsToggle *insertDateTime = [self switchWithKey:NPInsertDateTimeDefaultsKey];
     NPSettingsToggle *restore = [self switchWithKey:NPRestoreTabsDefaultsKey];
     restore.toolTip = @"Saved drafts can still be recovered from the File menu.";
     NPSettingsToggle *suggestFilenames = [self switchWithKey:NPSuggestFilenamesDefaultsKey];
@@ -1454,12 +1466,13 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *reorderTabs = [self switchWithKey:NPDragToReorderTabsDefaultsKey];
     NPSettingsToggle *pinTabs = [self switchWithKey:NPPinTabsDefaultsKey];
     NPSettingsToggle *duplicateTabs = [self switchWithKey:NPDuplicateTabsDefaultsKey];
+    NPSettingsToggle *renameTabs = [self switchWithKey:NPRenameTabsDefaultsKey];
     NPSettingsToggle *sidebarTabs = [self switchWithKey:NPShowTabsInSidebarDefaultsKey];
     NPSettingsToggle *searchNotes = [self switchWithKey:NPSearchAcrossNotesDefaultsKey];
     NPSettingsToggle *kanban = [self switchWithKey:NPKanbanEnabledDefaultsKey];
-    self.featureSwitches = @[markdown, lineNumbers, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch, suggestFilenames,
+    self.featureSwitches = @[markdown, lineNumbers, insertDateTime, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch, suggestFilenames,
                              spellCheck, pastedURLs, textCount, restore, autoHideTabs, alwaysOnTop, reorderTabs, pinTabs,
-                             duplicateTabs, sidebarTabs, searchNotes, kanban, exportNotes];
+                             duplicateTabs, renameTabs, sidebarTabs, searchNotes, kanban, exportNotes];
     self.automaticUpdateChecksSwitch = [[NPSettingsToggle alloc] initWithFrame:NSZeroRect];
     self.automaticUpdateChecksSwitch.identifier = @"NotepadAutomaticUpdates";
     self.automaticUpdateChecksSwitch.enabled = NO;
@@ -1474,6 +1487,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
                 SettingsRow(@"link", @"Make pasted URLs clickable", @"Turn pasted web addresses into links.", pastedURLs),
                 SettingsRow(@"textformat.123", @"Show word and character count",
                             @"Count the current note or selection at the bottom of the editor.", textCount),
+                SettingsRow(@"calendar.badge.clock", @"Insert date and time", @"Use the Edit menu to add the current date and time to a note.", insertDateTime),
             ]),
             SettingsGroup(@"Checklists", @"checkmark.square", @[
                 SettingsRow(@"checkmark.square", @"Checkboxes", @"Turn checklist markers into clickable tasks.", checkboxes),
@@ -1496,6 +1510,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
                 SettingsRow(@"arrow.up.and.down.and.arrow.left.and.right", @"Drag to reorder tabs", @"Drag a note tab to move it in the tab bar or sidebar.", reorderTabs),
                 SettingsRow(@"pin", @"Pinned tabs", @"Keep pinned notes at the start of the tab bar or sidebar.", pinTabs),
                 SettingsRow(@"plus.square.on.square", @"Duplicate tabs", @"Right-click a note tab to copy it into a new draft.", duplicateTabs),
+                SettingsRow(@"pencil", @"Rename tabs", @"Right-click an unsaved draft’s tab to give it a title.", renameTabs),
                 SettingsRow(@"magnifyingglass", @"Search across notes", @"Use Find to search titles and text across open notes.", searchNotes),
                 SettingsRow(@"arrow.counterclockwise", @"Restore tabs and drafts on launch", @"You can also restore saved drafts from the File menu.", restore),
                 SettingsRow(@"doc.text", @"Suggest filenames for new drafts", @"Use the first line of a draft as its filename when you first save it.", suggestFilenames),

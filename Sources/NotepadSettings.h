@@ -33,11 +33,13 @@ extern NSString *const NPShowTabsInSidebarDefaultsKey;
 extern NSString *const NPDragToReorderTabsDefaultsKey;
 extern NSString *const NPPinTabsDefaultsKey;
 extern NSString *const NPDuplicateTabsDefaultsKey;
+extern NSString *const NPRenameTabsDefaultsKey;
 extern NSString *const NPSearchAcrossNotesDefaultsKey;
 extern NSString *const NPSpellCheckDefaultsKey;
 extern NSString *const NPClickablePastedURLsDefaultsKey;
 extern NSString *const NPLineNumbersDefaultsKey;
 extern NSString *const NPTextCountDefaultsKey;
+extern NSString *const NPInsertDateTimeDefaultsKey;
 extern NSString *const NPKanbanEnabledDefaultsKey;
 
 void NPRegisterSettingsDefaults(NSUserDefaults *defaults);

@@ -26,18 +26,22 @@
 
 @interface NPNoteSearchSource ()
 @property (nonatomic, strong, readonly) NPNote *note;
-@property (nonatomic, copy, readonly, nullable) NSString *fileName;
+@property (nonatomic, copy, readonly, nullable) NSString *fixedTitle;
 @property (nonatomic, copy, readonly) NSString *text;
 @end
 
 @implementation NPNoteSearchSource
 
 - (instancetype)initWithNote:(NPNote *)note text:(NSString *)text {
+    return [self initWithNote:note text:text customTitle:nil];
+}
+
+- (instancetype)initWithNote:(NPNote *)note text:(NSString *)text customTitle:(NSString *)customTitle {
     self = [super init];
     if (self) {
         // The retained note is only an identity used when the result is opened.
         _note = note;
-        _fileName = [note.filePath.lastPathComponent copy];
+        _fixedTitle = [(customTitle ?: note.filePath.lastPathComponent) copy];
         _text = [text copy];
     }
     return self;
@@ -62,9 +66,9 @@
 @implementation NPNoteSearchPage
 @end
 
-static NSString *TitleForText(NSString *text, NSString *fileName, NSRange *sourceRange) {
+static NSString *TitleForText(NSString *text, NSString *fixedTitle, NSRange *sourceRange) {
     if (sourceRange) *sourceRange = NSMakeRange(NSNotFound, 0);
-    if (fileName) return fileName;
+    if (fixedTitle) return fixedTitle;
     __block NSRange titleRange = NSMakeRange(NSNotFound, 0);
 
     __block NSString *title = @"Untitled";
@@ -188,7 +192,7 @@ NPNoteSearchPage *NPSearchNotesPage(NSArray<NPNoteSearchSource *> *sources, NSSt
         NSString *text = source.text;
         if (cancelled && cancelled()) return nil;
         NSRange titleSourceRange;
-        NSString *title = TitleForText(text, source.fileName, &titleSourceRange);
+        NSString *title = TitleForText(text, source.fixedTitle, &titleSourceRange);
         BOOL continuingNote = index == cursor.noteIndex && cursor.skipTitle;
         NSRange titleMatch = continuingNote ? NSMakeRange(NSNotFound, 0) :
             [title rangeOfString:needle options:NSCaseInsensitiveSearch];
@@ -225,7 +229,7 @@ NPNoteSearchPage *NPSearchNotesPage(NSArray<NPNoteSearchSource *> *sources, NSSt
             group.note = source.note;
             group.title = title;
             group.titleMatchRange = titleMatch;
-            // Filenames and generated title suffixes do not have a location in the note body.
+            // Filenames, custom titles and generated title suffixes do not have a location in the note body.
             if (titleSourceRange.location != NSNotFound && titleMatch.location != NSNotFound &&
                 NSMaxRange(titleMatch) <= MIN(titleSourceRange.length, title.length)) {
                 NPNoteSearchMatch *editorMatch = [NPNoteSearchMatch new];
