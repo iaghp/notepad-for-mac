@@ -522,6 +522,28 @@ static void TestInlineFormatting(NPLiveEditor *editor) {
                    NSEqualRanges(editor.selectedRange, selection), @"Choosing it again restores the original text.");
         }
     }
+
+    for (NSString *line in @[@"~10 minutes", @"10~ minutes", @"~10~", @"~~10~~ minutes", @"about ~10"]) {
+        NSString *note = [line stringByAppendingString:@"\nNext line"];
+        NSRange number = [note rangeOfString:@"10"];
+        Load(editor, note, NPBlockBody, 0);
+        editor.selectedRange = number;
+        ToggleStrikethrough(editor);
+        for (NSNumber *mode in @[@(NPMarkdownFormatted), @(NPMarkdownLiteralText)]) {
+            NSString *saved = NPEncodeMarkdownWithOptions(editor.textStorage, NPBlockBody, 0, mode.unsignedIntegerValue);
+            NSAttributedString *reopened = NPDecodeMarkdown(saved, NULL);
+            BOOL kept = [reopened.string isEqualToString:note];
+            for (NSUInteger index = 0; kept && index < note.length; index++) {
+                kept = BlockAt(reopened, index) == NPBlockBody &&
+                       InlineAt(reopened, index) == (NSLocationInRange(index, number) ? NPInlineStrike : 0);
+            }
+            Expect(kept, [NSString stringWithFormat:@"Striking “10” in “%@” survives saving as “%@”.", line, saved]);
+        }
+    }
+    NSAttributedString *bold = NPDecodeMarkdown(@"\\***bold**", NULL);
+    Expect([bold.string isEqualToString:@"*bold"] && InlineAt(bold, 0) == 0 && InlineAt(bold, 1) == NPInlineBold,
+           @"An escaped marker can touch the style after it.");
+
     [editor configureMarkdownEnabled:NO checkboxesEnabled:NO sortCompletedTasks:NO];
     Load(editor, @"Plain", NPBlockBody, 0);
     editor.selectedRange = NSMakeRange(0, 5);

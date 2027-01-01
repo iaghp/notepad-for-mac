@@ -145,7 +145,7 @@ static NPInlineMatch *NPInlineAt(NSString *line, NSUInteger position, NSUInteger
         if (position > 0 && [line characterAtIndex:position - 1] == '!' && !NPEscapedAt(line, position - 1)) return nil;
         return NPLinkAt(line, position, end);
     }
-    if (!followsToken && position > 0 && [line characterAtIndex:position - 1] == marker) return nil;
+    if (!followsToken && position > 0 && [line characterAtIndex:position - 1] == marker && !NPEscapedAt(line, position - 1)) return nil;
     return NPDelimitedMatchAt(line, position, end, marker);
 }
 
@@ -528,6 +528,25 @@ static NSString *NPEscapeInline(NSString *source, BOOL linkLabel, BOOL strike) {
     return result;
 }
 
+static BOOL NPStrikeAt(NSAttributedString *text, NSUInteger location) {
+    return ([[text attribute:NPInlineStyleAttribute atIndex:location effectiveRange:NULL] unsignedIntegerValue] & NPInlineStrike) != 0;
+}
+
+// A literal tilde next to a strike marker would become part of it, or open a code fence.
+static NSString *NPEscapeOuterTildes(NSString *encoded, BOOL leading, BOOL trailing) {
+    NSMutableString *result = [encoded mutableCopy];
+    if (trailing) {
+        NSUInteger start = result.length;
+        while (start > 0 && [result characterAtIndex:start - 1] == '~') start--;
+        if (start < result.length && NPEscapedAt(result, start)) start++;
+        for (NSUInteger index = result.length; index > start; index--) [result insertString:@"\\" atIndex:index - 1];
+    }
+    if (leading) {
+        for (NSUInteger index = NPRunEnd(result, 0, result.length, '~'); index > 0; index--) [result insertString:@"\\" atIndex:index - 1];
+    }
+    return result;
+}
+
 static NSString *NPEncodeInline(NSAttributedString *text, NSRange range, BOOL preserveLiteralText) {
     NSMutableString *result = [NSMutableString string];
     NSUInteger location = range.location;
@@ -578,6 +597,11 @@ static NSString *NPEncodeInline(NSAttributedString *text, NSRange range, BOOL pr
         }
         if (emphasis.length || strike.length) {
             encoded = [NSString stringWithFormat:@"%@%@%@%@%@%@%@", leadingWhitespace, strike, emphasis, encoded, emphasis, strike, trailingWhitespace];
+        }
+        if (!style && !link) {
+            NSUInteger end = NSMaxRange(run);
+            encoded = NPEscapeOuterTildes(encoded, location > range.location && NPStrikeAt(text, location - 1),
+                                          end < NSMaxRange(range) && NPStrikeAt(text, end));
         }
         if (link && NPSafeLink(link)) encoded = [NSString stringWithFormat:@"[%@](<%@>)", encoded, [link stringByReplacingOccurrencesOfString:@">" withString:@"%3E"]];
         [result appendString:encoded];
