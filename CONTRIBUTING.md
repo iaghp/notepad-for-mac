@@ -75,6 +75,7 @@ Document where to find the setting and what changes when it is enabled.
 | `Sources/LiveMarkdown.*` | Supported Markdown import, export, and inline matching |
 | `Sources/TaskListEditing.*` | Checkbox list toggling, sorting, and selection mapping |
 | `Sources/TextCount.*` | Word and character counts |
+| `Sources/Timestamp.*` | Date and time inserted from the Edit menu |
 | `Sources/EditorTypography.*` | Font choices, style variants, and text-size limits |
 | `Sources/SuggestedFilename.*` | Filename suggestions for new drafts |
 | `Sources/NoteExport.*` | Copying open notes to a folder |

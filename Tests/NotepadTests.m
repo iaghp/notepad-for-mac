@@ -20,6 +20,7 @@
 #import "TabStrip.h"
 #import "TaskListEditing.h"
 #import "TextCount.h"
+#import "Timestamp.h"
 #import "WindowCursor.h"
 
 #include <signal.h>
@@ -1451,6 +1452,60 @@ static void TestTextCount(void) {
     puts("PASS word and character counts");
 }
 
+static void InsertTimestamp(NPLiveEditor *editor, NSString *timestamp) {
+    [editor.tabUndoManager beginUndoGrouping];
+    [editor insertTimestamp:timestamp];
+    [editor.tabUndoManager endUndoGrouping];
+}
+
+static void TestTimestamp(NPLiveEditor *editor) {
+    NSDate *date = [NSDate dateWithTimeIntervalSince1970:1798738500];
+    NSTimeZone *utc = [NSTimeZone timeZoneForSecondsFromGMT:0];
+    NSString *american = NPTimestamp(date, [NSLocale localeWithLocaleIdentifier:@"en_US"], utc);
+    NSString *german = NPTimestamp(date, [NSLocale localeWithLocaleIdentifier:@"de_DE"], utc);
+    Expect([american isEqualToString:@"12/31/26, 5:35 PM"] && [german isEqualToString:@"31.12.26, 17:35"],
+           [NSString stringWithFormat:@"The date and time follow the locale. Got “%@” and “%@”.", american, german]);
+    NSString *later = NPTimestamp(date, [NSLocale localeWithLocaleIdentifier:@"de_DE"], [NSTimeZone timeZoneForSecondsFromGMT:9 * 3600]);
+    Expect([later isEqualToString:@"01.01.27, 02:35"], @"The date and time follow the time zone.");
+
+    [editor configureMarkdownEnabled:NO checkboxesEnabled:NO sortCompletedTasks:NO];
+    Load(editor, @"Call:  with Sam", NPBlockBody, 0);
+    Select(editor, 6);
+    InsertTimestamp(editor, american);
+    NSString *inserted = [NSString stringWithFormat:@"Call: %@ with Sam", american];
+    Expect([editor.string isEqualToString:inserted] && editor.formattingSnapshot.count == 0 &&
+           NSEqualRanges(editor.selectedRange, NSMakeRange(6 + american.length, 0)),
+           @"The date and time go in at the caret, which moves after them.");
+    [editor.tabUndoManager undo];
+    Expect([editor.string isEqualToString:@"Call:  with Sam"] && editor.selectedRange.location == 6 && !editor.tabUndoManager.canUndo,
+           @"One Undo removes the date and time.");
+    [editor.tabUndoManager redo];
+    Expect([editor.string isEqualToString:inserted], @"Redo puts the same date and time back.");
+
+    Load(editor, @"Met on DATE at noon", NPBlockBody, 0);
+    editor.selectedRange = [editor.string rangeOfString:@"DATE"];
+    InsertTimestamp(editor, german);
+    Expect([editor.string isEqualToString:@"Met on 31.12.26, 17:35 at noon"] &&
+           editor.selectedRange.location == NSMaxRange([editor.string rangeOfString:german]),
+           @"The date and time replace the selection.");
+    [editor.tabUndoManager undo];
+    Expect([editor.string isEqualToString:@"Met on DATE at noon"] &&
+           NSEqualRanges(editor.selectedRange, [editor.string rangeOfString:@"DATE"]),
+           @"Undo restores the replaced text and its selection.");
+
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:NO];
+    NSString *czech = NPTimestamp(date, [NSLocale localeWithLocaleIdentifier:@"cs_CZ"], utc);
+    for (NSNumber *style in @[@(NPBlockBody), @(NPBlockHeading1), @(NPBlockBullet), @(NPBlockTaskUnchecked)]) {
+        Load(editor, @"", style.unsignedIntegerValue, 0);
+        InsertTimestamp(editor, czech);
+        NSAttributedString *reopened = NPDecodeMarkdown(NPEncodeMarkdown(editor.textStorage, TrailingBlock(editor)), NULL);
+        Expect([editor.string isEqualToString:czech] && BlockAt(editor.textStorage, 0) == style.unsignedIntegerValue &&
+               [reopened.string isEqualToString:czech] && BlockAt(reopened, 0) == style.unsignedIntegerValue,
+               [NSString stringWithFormat:@"“%@” keeps its line’s style and survives saving as Markdown.", czech]);
+    }
+    puts("PASS date and time");
+}
+
 static void ExpectFilename(NSString *text, NSString *extension, NSString *expected, NSString *message) {
     NSString *name = NPSuggestedFilename(text, extension);
     Expect([name isEqualToString:expected], [NSString stringWithFormat:@"%@ Got “%@”.", message, name]);
@@ -1701,6 +1756,7 @@ static void TestSettingsDefaults(void) {
            [[defaults objectForKey:NPClickablePastedURLsDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPLineNumbersDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPTextCountDefaultsKey] isEqual:@NO] &&
+           [[defaults objectForKey:NPInsertDateTimeDefaultsKey] isEqual:@NO] &&
            [[defaults objectForKey:NPKanbanEnabledDefaultsKey] isEqual:@NO],
            @"Feature settings default to off.");
     Expect([defaults integerForKey:NPThemeDefaultsKey] == NPThemeSystem &&
@@ -5022,6 +5078,7 @@ int main(void) {
         TestTabClickAndDrag(YES);
         TestOptionalEditorFeatures(editor);
         TestPastedURLs(editor);
+        TestTimestamp(editor);
         TestEditorFontChoice(editor);
         [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:YES];
         TestHeadingEditing(editor);

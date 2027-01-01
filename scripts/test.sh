@@ -38,6 +38,7 @@ swift_libraries="$(/usr/bin/dirname -- "$(/usr/bin/xcrun --sdk macosx --find swi
     "${repository_directory}/Sources/SuggestedFilename.m" \
     "${repository_directory}/Sources/NoteExport.m" \
     "${repository_directory}/Sources/TextCount.m" \
+    "${repository_directory}/Sources/Timestamp.m" \
     "${repository_directory}/Sources/FeatureOverview.m" \
     "${repository_directory}/Sources/ReleaseNotes.m" \
     "$chrome_build/NotepadChrome.o" -L /usr/lib/swift -L "$swift_libraries" \

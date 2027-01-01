@@ -26,6 +26,7 @@ NSString *const NPSpellCheckDefaultsKey = @"NotepadSpellCheck";
 NSString *const NPClickablePastedURLsDefaultsKey = @"NotepadClickablePastedURLs";
 NSString *const NPLineNumbersDefaultsKey = @"NotepadLineNumbers";
 NSString *const NPTextCountDefaultsKey = @"NotepadTextCount";
+NSString *const NPInsertDateTimeDefaultsKey = @"NotepadInsertDateTime";
 NSString *const NPKanbanEnabledDefaultsKey = @"NotepadKanbanEnabled";
 
 static NSString *const NPLegacyCustomThemeEnabledDefaultsKey = @"NotepadCustomThemeEnabled";
@@ -99,6 +100,7 @@ void NPRegisterSettingsDefaults(NSUserDefaults *defaults) {
         NPClickablePastedURLsDefaultsKey: @NO,
         NPLineNumbersDefaultsKey: @NO,
         NPTextCountDefaultsKey: @NO,
+        NPInsertDateTimeDefaultsKey: @NO,
         NPKanbanEnabledDefaultsKey: @NO,
     }];
 }
@@ -1443,6 +1445,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *pastedURLs = [self switchWithKey:NPClickablePastedURLsDefaultsKey];
     NPSettingsToggle *lineNumbers = [self switchWithKey:NPLineNumbersDefaultsKey];
     NPSettingsToggle *textCount = [self switchWithKey:NPTextCountDefaultsKey];
+    NPSettingsToggle *insertDateTime = [self switchWithKey:NPInsertDateTimeDefaultsKey];
     NPSettingsToggle *restore = [self switchWithKey:NPRestoreTabsDefaultsKey];
     restore.toolTip = @"Saved drafts can still be recovered from the File menu.";
     NPSettingsToggle *suggestFilenames = [self switchWithKey:NPSuggestFilenamesDefaultsKey];
@@ -1454,7 +1457,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
     NPSettingsToggle *sidebarTabs = [self switchWithKey:NPShowTabsInSidebarDefaultsKey];
     NPSettingsToggle *searchNotes = [self switchWithKey:NPSearchAcrossNotesDefaultsKey];
     NPSettingsToggle *kanban = [self switchWithKey:NPKanbanEnabledDefaultsKey];
-    self.featureSwitches = @[markdown, lineNumbers, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch, suggestFilenames,
+    self.featureSwitches = @[markdown, lineNumbers, insertDateTime, checkboxes, self.sortCompletedSwitch, self.reorderChecklistsSwitch, suggestFilenames,
                              spellCheck, pastedURLs, textCount, restore, autoHideTabs, reorderTabs, pinTabs,
                              duplicateTabs, sidebarTabs, searchNotes, kanban, exportNotes];
     self.automaticUpdateChecksSwitch = [[NPSettingsToggle alloc] initWithFrame:NSZeroRect];
@@ -1471,6 +1474,7 @@ static NSTextField *ReleaseLabel(NSString *text, CGFloat size, NSFontWeight weig
                 SettingsRow(@"link", @"Make pasted URLs clickable", @"Turn pasted web addresses into links.", pastedURLs),
                 SettingsRow(@"textformat.123", @"Show word and character count",
                             @"Count the current note or selection at the bottom of the editor.", textCount),
+                SettingsRow(@"calendar.badge.clock", @"Insert date and time", @"Use the Edit menu to add the current date and time to a note.", insertDateTime),
             ]),
             SettingsGroup(@"Checklists", @"checkmark.square", @[
                 SettingsRow(@"checkmark.square", @"Checkboxes", @"Turn checklist markers into clickable tasks.", checkboxes),
