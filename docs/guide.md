@@ -27,7 +27,7 @@ Use **Find a setting** to search across Settings sections. Change a setting dire
 
 ### Kanban board
 
-Turn on **Kanban board** under **Settings → Editing → Organization**, then choose **View → Kanban Board**. The board opens in a tab with **To Do**, **Doing**, and **Done** columns. The columns stack in a narrow window.
+Turn on **Kanban board** under **Settings → Editing → Organization**, then choose **View → Kanban Board**. The board opens in a tab with **To Do**, **Doing**, and **Done** columns, each showing how many cards it holds. The columns stack in a narrow window.
 
 Use **Add Card** to write a plain-text card in any column. Drag a card to reorder it or move it between columns. Click the card to edit it, or click its trash button to delete it after confirming. Cards and their order are saved locally and stay available when you turn the board off and back on.
 

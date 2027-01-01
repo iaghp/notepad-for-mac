@@ -104,6 +104,7 @@ static void FillSurface(NSBox *box, NSView *view) {
 @property (nonatomic, strong) NSBox *dropIndicator;
 @property (nonatomic, copy) NSArray<NSLayoutConstraint *> *compactWidths;
 @property (nonatomic, copy) NSArray<NSStackView *> *cardLists;
+@property (nonatomic, copy) NSArray<NSTextField *> *columnTitles;
 @property (nonatomic, weak) NSButton *sheetSubmit;
 @property (nonatomic) BOOL compact;
 @end
@@ -152,15 +153,19 @@ static void FillSurface(NSBox *box, NSView *view) {
 
     NSMutableArray *widths = [NSMutableArray array];
     NSMutableArray *lists = [NSMutableArray array];
+    NSMutableArray *titles = [NSMutableArray array];
     for (NPKanbanColumn column = NPKanbanColumnToDo; column < NPKanbanColumnCount; column++) {
         NSStackView *cards = [NSStackView stackViewWithViews:@[]];
         cards.orientation = NSUserInterfaceLayoutOrientationVertical;
         cards.alignment = NSLayoutAttributeLeading;
         cards.spacing = 8;
 
-        NSTextField *title = [NSTextField labelWithString:ColumnTitle(column)];
+        NSTextField *title = [NSTextField labelWithString:@""];
         title.font = [NSFont systemFontOfSize:14 weight:NSFontWeightSemibold];
+        title.identifier = [NSString stringWithFormat:@"NotepadKanbanColumnTitle%lu", (unsigned long)column];
+        title.lineBreakMode = NSLineBreakByTruncatingTail;
         [title setContentHuggingPriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+        [title setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
         NSButton *add = [NSButton buttonWithTitle:@"Add Card" target:self action:@selector(addCard:)];
         add.controlSize = NSControlSizeSmall;
         add.accessibilityLabel = [@"Add card to " stringByAppendingString:ColumnTitle(column)];
@@ -197,9 +202,11 @@ static void FillSurface(NSBox *box, NSView *view) {
         [_columns addArrangedSubview:dropArea];
         [widths addObject:[dropArea.widthAnchor constraintEqualToAnchor:_columns.widthAnchor]];
         [lists addObject:cards];
+        [titles addObject:title];
     }
     _compactWidths = [widths copy];
     _cardLists = [lists copy];
+    _columnTitles = [titles copy];
     [self updateColumnsForWidth];
     [self refreshWithBoard:board];
     return self;
@@ -228,6 +235,7 @@ static void FillSurface(NSBox *box, NSView *view) {
         NSStackView *list = self.cardLists[column];
         for (NSView *card in list.arrangedSubviews) [card removeFromSuperview];
         NSArray<NSString *> *cards = [board cardsInColumn:column];
+        self.columnTitles[column].stringValue = [NSString stringWithFormat:@"%@ (%lu)", ColumnTitle(column), (unsigned long)cards.count];
         if (cards.count == 0) {
             NSTextField *empty = [NSTextField labelWithString:@"No cards"];
             empty.textColor = NSColor.secondaryLabelColor;

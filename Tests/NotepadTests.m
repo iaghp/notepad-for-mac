@@ -3281,6 +3281,21 @@ static void TestChecklistDragSetting(void) {
     [defaults removePersistentDomainForName:suite];
 }
 
+static NSString *KanbanTitles(NSView *view) {
+    NSMutableArray<NSString *> *titles = [NSMutableArray array];
+    for (NSUInteger column = 0; column < NPKanbanColumnCount; column++) {
+        NSTextField *title = (NSTextField *)ViewWithIdentifier(view, [NSString stringWithFormat:@"NotepadKanbanColumnTitle%lu", (unsigned long)column]);
+        NSView *add = ViewWithIdentifier(view, [NSString stringWithFormat:@"NotepadKanbanAddCard%lu", (unsigned long)column]);
+        NSRect titleRect = [title alignmentRectForFrame:title.frame];
+        NSRect addRect = [add alignmentRectForFrame:add.frame];
+        Expect(NSWidth(titleRect) >= title.intrinsicContentSize.width - 1 && NSMaxX(titleRect) <= NSMinX(addRect),
+               [NSString stringWithFormat:@"“%@” fits beside Add Card (%@, %@, needs %.1f).", title.stringValue,
+                NSStringFromRect(titleRect), NSStringFromRect(addRect), title.intrinsicContentSize.width]);
+        [titles addObject:title.stringValue];
+    }
+    return [titles componentsJoinedByString:@", "];
+}
+
 static void TestKanbanColumnLayout(void) {
     NPKanbanBoard *board = [NPKanbanBoard new];
     NPKanbanView *view = [[NPKanbanView alloc] initWithBoard:board update:^BOOL(BOOL (^change)(NPKanbanBoard *)) {
@@ -3299,6 +3314,7 @@ static void TestKanbanColumnLayout(void) {
     CGFloat empty = NSHeight(todo.frame);
     Expect(empty > 0 && fabs(NSHeight(doing.frame) - empty) < 1 && fabs(NSHeight(done.frame) - empty) < 1,
            @"Empty Kanban panels show their headers and have equal heights.");
+    Expect([KanbanTitles(view) isEqualToString:@"To Do (0), Doing (0), Done (0)"], @"Empty columns count zero cards.");
 
     for (NSUInteger index = 0; index < 6; index++) {
         [board addCard:[NSString stringWithFormat:@"Card %lu", (unsigned long)index] toColumn:NPKanbanColumnToDo];
@@ -3308,6 +3324,7 @@ static void TestKanbanColumnLayout(void) {
     CGFloat full = NSHeight(todo.frame);
     Expect(full > empty + 50 && fabs(NSHeight(doing.frame) - empty) < 1 && fabs(NSHeight(done.frame) - empty) < 1,
            @"Adding cards grows their own panel without stretching empty neighbors.");
+    Expect([KanbanTitles(view) isEqualToString:@"To Do (6), Doing (0), Done (0)"], @"Added cards are counted.");
     Expect(fabs(NSMaxY([view convertRect:todo.bounds fromView:todo]) -
                 NSMaxY([view convertRect:done.bounds fromView:done])) < 1,
            @"Different-height panels align at the top in the wide board.");
@@ -3317,6 +3334,7 @@ static void TestKanbanColumnLayout(void) {
     [view layoutSubtreeIfNeeded];
     Expect(NSHeight(todo.frame) < full && NSHeight(doing.frame) > empty && fabs(NSHeight(done.frame) - empty) < 1,
            @"Moving a card resizes both affected panels and leaves the third alone.");
+    Expect([KanbanTitles(view) isEqualToString:@"To Do (5), Doing (1), Done (0)"], @"Moving a card updates both counts.");
 
     [board removeCardAtIndex:0 inColumn:NPKanbanColumnDoing];
     [view refreshWithBoard:board];
@@ -3325,6 +3343,7 @@ static void TestKanbanColumnLayout(void) {
     Expect(NSHeight(todo.frame) > empty && fabs(NSHeight(doing.frame) - empty) < 1 &&
            fabs(NSHeight(done.frame) - empty) < 1 && fabs(NSWidth(todo.frame) - NSWidth(done.frame)) < 1,
            @"Deleting cards and stacking the panels preserves their independent heights.");
+    Expect([KanbanTitles(view) isEqualToString:@"To Do (5), Doing (0), Done (0)"], @"Deleting a card lowers its column’s count.");
     [window close];
     puts("PASS Kanban column layout");
 }
