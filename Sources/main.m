@@ -294,6 +294,7 @@ static const NSTimeInterval NPSidebarHideDuration = 0.20;
 @property (nonatomic) BOOL restoresTabs;
 @property (nonatomic) BOOL autoHidesTabs;
 @property (nonatomic) BOOL staysOnTop;
+@property (nonatomic) NSUInteger openDialogs;
 @property (nonatomic) BOOL showsTabsInSidebar;
 @property (nonatomic) BOOL dragToReorderTabs;
 @property (nonatomic) BOOL pinsTabs;
@@ -1500,10 +1501,20 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     // About and update windows open at the normal level and would end up behind the note.
     BOOL yields = NSApp.active && key && key != self.window && !key.sheetParent && key.level == NSNormalWindowLevel;
     BOOL fullscreen = (self.window.styleMask & NSWindowStyleMaskFullScreen) != 0;
-    NSWindowLevel level = self.staysOnTop && !fullscreen && !yields ? NSFloatingWindowLevel : NSNormalWindowLevel;
+    NSWindowLevel level = self.staysOnTop && !self.openDialogs && !fullscreen && !yields ? NSFloatingWindowLevel : NSNormalWindowLevel;
     if (!self.window || self.window.level == level) return;
     self.window.level = level;
     if (yields) [key orderFront:nil];
+}
+
+// Alerts and file panels drop to the normal level while another app is active, so the note has to as well.
+- (NSModalResponse)runModal:(id)dialog {
+    self.openDialogs++;
+    [self updateWindowLevel];
+    NSModalResponse response = [dialog runModal];
+    self.openDialogs--;
+    [self updateWindowLevel];
+    return response;
 }
 
 - (void)toggleAlwaysOnTop:(id)sender {
@@ -2468,7 +2479,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         alert.informativeText = [NSString stringWithFormat:@"%@ You can keep the window open and save important tabs as text files.", error.localizedDescription ?: @"An error occurred."];
         [alert addButtonWithTitle:@"Keep Notepad Open"];
         [alert addButtonWithTitle:@"Close Anyway"];
-        return [alert runModal] == NSAlertSecondButtonReturn;
+        return [self runModal:alert] == NSAlertSecondButtonReturn;
     }
     return NO;
 }
@@ -2507,7 +2518,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     alert.messageText = title;
     alert.informativeText = error.localizedDescription ?: @"An error occurred.";
     [alert addButtonWithTitle:@"OK"];
-    [alert runModal];
+    [self runModal:alert];
 }
 
 - (void)openFiles:(id)sender {
@@ -2515,7 +2526,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     panel.canChooseDirectories = NO;
     panel.allowsMultipleSelection = YES;
     panel.message = @"Choose plain-text files to open in tabs.";
-    if ([panel runModal] != NSModalResponseOK) return;
+    if ([self runModal:panel] != NSModalResponseOK) return;
     for (NSURL *url in panel.URLs) [self openURL:url];
 }
 
@@ -2595,7 +2606,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         [alert addButtonWithTitle:@"Save a Copy…"];
         [alert addButtonWithTitle:@"Cancel"];
         [alert addButtonWithTitle:@"Replace File"];
-        NSModalResponse answer = [alert runModal];
+        NSModalResponse answer = [self runModal:alert];
         if (answer == NSAlertFirstButtonReturn) [self saveFileAs:sender];
         if (answer != NSAlertThirdButtonReturn) return;
     } else {
@@ -2616,7 +2627,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         NSString *extension = NPHasMarkdownFormatting(note.formatting) ? @"md" : @"txt";
         panel.nameFieldStringValue = NPSuggestedFilename(self.suggestsFilenames ? note.text : @"", extension);
     }
-    while ([panel runModal] == NSModalResponseOK) {
+    while ([self runModal:panel] == NSModalResponseOK) {
         NSURL *destination = [self.session saveDestinationForNote:note proposedURL:panel.URL];
         if (destination) {
             [self writeNote:note toURL:destination];
@@ -2627,7 +2638,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         alert.informativeText = @"Choose a different name or folder to keep both notes.";
         [alert addButtonWithTitle:@"Choose Another Name…"];
         [alert addButtonWithTitle:@"Cancel"];
-        if ([alert runModal] != NSAlertFirstButtonReturn) return;
+        if ([self runModal:alert] != NSAlertFirstButtonReturn) return;
     }
 }
 
@@ -2653,7 +2664,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     panel.canCreateDirectories = YES;
     panel.message = @"Choose a folder for copies of your open notes.";
     panel.prompt = @"Export";
-    if ([panel runModal] != NSModalResponseOK) return;
+    if ([self runModal:panel] != NSModalResponseOK) return;
 
     NSArray<NPNote *> *notes = [self.session notesInTabOrderWithPinning:self.pinsTabs];
     NPNoteExport *result = NPExportNotes(notes, panel.URL, self.preferredMarkdownMode);
@@ -2669,7 +2680,7 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
         alert.accessoryView = scroll;
     }
     [alert addButtonWithTitle:@"OK"];
-    [alert runModal];
+    [self runModal:alert];
 }
 
 - (void)writeNote:(NPNote *)note toURL:(NSURL *)url {
