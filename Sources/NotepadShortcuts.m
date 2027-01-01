@@ -79,6 +79,7 @@ NSArray<NPShortcut *> *NPShortcuts(void) {
             Shortcut(@"find-previous", @"Find Previous", @"Find", @"g", cmd | shift, YES),
             Shortcut(@"bold", @"Bold", @"Format", @"b", cmd, YES),
             Shortcut(@"italic", @"Italic", @"Format", @"i", cmd, YES),
+            Shortcut(@"strikethrough", @"Strikethrough", @"Format", @"", 0, YES),
             Shortcut(@"toggle-checkbox", @"Toggle Checkbox", @"Format", @"", 0, YES),
             Shortcut(@"keep-tabs-visible", @"Keep Tabs Visible", @"View", @"t", cmd | opt, YES),
             Shortcut(@"kanban", @"Open Kanban Board", @"View", @"", 0, YES),

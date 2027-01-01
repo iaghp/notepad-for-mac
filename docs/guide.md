@@ -69,7 +69,7 @@ With **Markdown formatting** on, Notepad formats Markdown as you type. The **For
 | Return at the start of a heading with text | Inserts a regular line above it and preserves the heading below. |
 | `**bold**` | Bold text. You can also type two stars, put the caret between them, and start writing. |
 | `_italic_` or `__italic__` | Italic text while typing. You can also write between two prewritten underscores. |
-| `~~text~~` | Strikethrough. |
+| `~~text~~` | Strikethrough. To add or remove it on existing text, select the text and choose **Format → Strikethrough**. |
 | `>` then Space at the start of a line | Quote. |
 | `-` then Space | Bulleted list. |
 | `1.` or `1)` then Space at the start of a line | Numbered list. |

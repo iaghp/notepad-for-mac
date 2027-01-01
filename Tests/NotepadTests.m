@@ -464,6 +464,12 @@ static void TestHeadingEditing(NPLiveEditor *editor) {
     puts("PASS heading editing");
 }
 
+static void ToggleStrikethrough(NPLiveEditor *editor) {
+    [editor.tabUndoManager beginUndoGrouping];
+    [editor toggleInlineStyle:NPInlineStrike];
+    [editor.tabUndoManager endUndoGrouping];
+}
+
 static void TestInlineFormatting(NPLiveEditor *editor) {
     Load(editor, @"**", NPBlockBody, 0);
     Select(editor, 1);
@@ -486,6 +492,66 @@ static void TestInlineFormatting(NPLiveEditor *editor) {
     Expect([editor.string isEqualToString:@"bold and done"], @"Completed Markdown emphasis is rendered in place.");
     Expect((InlineAt(editor.textStorage, 0) & NPInlineBold) != 0, @"Completed double stars apply bold styling.");
     Expect((InlineAt(editor.textStorage, 9) & NPInlineStrike) != 0, @"Completed double tildes apply strikethrough.");
+
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:NO sortCompletedTasks:NO];
+    for (NSString *source in @[@"**Buy oat milk today**", @"***Buy oat milk today***", @"Buy oat milk today", @"# Buy oat milk today"]) {
+        NPBlockStyle trailing;
+        NSAttributedString *document = NPDecodeMarkdown(source, &trailing);
+        for (NSString *passage in @[@"oat", @"at mil", @"oat milk ", document.string]) {
+            [editor loadDocument:document trailingBlock:trailing listLevel:0];
+            [editor.tabUndoManager removeAllActions];
+            NSRange selection = [editor.string rangeOfString:passage];
+            NPInlineStyle original = InlineAt(editor.textStorage, selection.location);
+            editor.selectedRange = selection;
+            ToggleStrikethrough(editor);
+            NSString *struck = NPEncodeMarkdown(editor.textStorage, trailing);
+            NSAttributedString *reopened = NPDecodeMarkdown(struck, NULL);
+            BOOL kept = [reopened.string isEqualToString:document.string];
+            for (NSUInteger index = 0; kept && index < document.length; index++) {
+                NPInlineStyle expected = original | (NSLocationInRange(index, selection) ? NPInlineStrike : 0);
+                BOOL space = [document.string characterAtIndex:index] == ' ';
+                kept = InlineAt(editor.textStorage, index) == expected && (space || InlineAt(reopened, index) == expected);
+            }
+            Expect(kept && NSEqualRanges(editor.selectedRange, selection),
+                   [NSString stringWithFormat:@"Striking “%@” in “%@” keeps the other styles and survives saving as “%@”.", passage, source, struck]);
+
+            [editor.tabUndoManager undo];
+            Expect(InlineAt(editor.textStorage, selection.location) == original, @"Undo removes the strikethrough.");
+            [editor.tabUndoManager redo];
+            Expect(InlineAt(editor.textStorage, selection.location) == (original | NPInlineStrike), @"Redo puts it back.");
+            ToggleStrikethrough(editor);
+            Expect([NPEncodeMarkdown(editor.textStorage, trailing) isEqualToString:source] &&
+                   NSEqualRanges(editor.selectedRange, selection), @"Choosing it again restores the original text.");
+        }
+    }
+
+    for (NSString *line in @[@"~10 minutes", @"10~ minutes", @"~10~", @"~~10~~ minutes", @"about ~10"]) {
+        NSString *note = [line stringByAppendingString:@"\nNext line"];
+        NSRange number = [note rangeOfString:@"10"];
+        Load(editor, note, NPBlockBody, 0);
+        editor.selectedRange = number;
+        ToggleStrikethrough(editor);
+        for (NSNumber *mode in @[@(NPMarkdownFormatted), @(NPMarkdownLiteralText)]) {
+            NSString *saved = NPEncodeMarkdownWithOptions(editor.textStorage, NPBlockBody, 0, mode.unsignedIntegerValue);
+            NSAttributedString *reopened = NPDecodeMarkdown(saved, NULL);
+            BOOL kept = [reopened.string isEqualToString:note];
+            for (NSUInteger index = 0; kept && index < note.length; index++) {
+                kept = BlockAt(reopened, index) == NPBlockBody &&
+                       InlineAt(reopened, index) == (NSLocationInRange(index, number) ? NPInlineStrike : 0);
+            }
+            Expect(kept, [NSString stringWithFormat:@"Striking “10” in “%@” survives saving as “%@”.", line, saved]);
+        }
+    }
+    NSAttributedString *bold = NPDecodeMarkdown(@"\\***bold**", NULL);
+    Expect([bold.string isEqualToString:@"*bold"] && InlineAt(bold, 0) == 0 && InlineAt(bold, 1) == NPInlineBold,
+           @"An escaped marker can touch the style after it.");
+
+    [editor configureMarkdownEnabled:NO checkboxesEnabled:NO sortCompletedTasks:NO];
+    Load(editor, @"Plain", NPBlockBody, 0);
+    editor.selectedRange = NSMakeRange(0, 5);
+    [editor toggleInlineStyle:NPInlineStrike];
+    Expect(!InlineAt(editor.textStorage, 0) && !editor.tabUndoManager.canUndo, @"Strikethrough needs Markdown formatting.");
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:NO];
     puts("PASS inline formatting");
 }
 

@@ -557,6 +557,9 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     NSMenuItem *italic = ShortcutMenuItem(@"italic", @"Italic", @selector(formatInline:), self);
     italic.tag = NPInlineItalic;
     [format addItem:italic];
+    NSMenuItem *strikethrough = ShortcutMenuItem(@"strikethrough", @"Strikethrough", @selector(formatInline:), self);
+    strikethrough.tag = NPInlineStrike;
+    [format addItem:strikethrough];
     self.formatDivider = NSMenuItem.separatorItem;
     [format addItem:self.formatDivider];
     NSArray<NSString *> *blocks = @[@"Body", @"Heading 1", @"Heading 2", @"Heading 3", @"Heading 4", @"Heading 5", @"Heading 6", @"Bulleted List", @"Numbered List"];
