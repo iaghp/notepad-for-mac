@@ -50,6 +50,7 @@ static void Expect(BOOL condition, NSString *message) {
 
 @interface NPLiveEditor (PasteTests)
 - (void)pasteFromPasteboard:(NSPasteboard *)pasteboard;
+- (void)copyMarkdownToPasteboard:(NSPasteboard *)pasteboard;
 @end
 
 @interface NPSettingsViewController (FontPickerTests)
@@ -1022,6 +1023,123 @@ static void TestMarkdownAndSnapshots(void) {
     puts("PASS Markdown and formatting snapshots");
 }
 
+
+static NSString *CopiedMarkdown(NPLiveEditor *editor, NSPasteboard *pasteboard, NSString *passage) {
+    [editor setSelectedRange:[editor.string rangeOfString:passage]];
+    [editor copyMarkdownToPasteboard:pasteboard];
+    return [pasteboard stringForType:NSPasteboardTypeString];
+}
+
+static void TestCopyAsMarkdown(NPLiveEditor *editor) {
+    NSView *container = editor.superview;
+    TabHoverTestWindow *window = [[TabHoverTestWindow alloc] initWithContentRect:container.bounds styleMask:NSWindowStyleMaskTitled
+                                                                         backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.testKeyWindow = YES;
+    [window.contentView addSubview:editor];
+    [window makeFirstResponder:editor];
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:NO];
+    NSPasteboard *pasteboard = [NSPasteboard pasteboardWithUniqueName];
+    NSString *source = @"## Trip plan\n"
+        "A **very important** note, ~~old~~ text and [the map](<https://example.com/a>).\n"
+        "- [ ] Pack\n    - [x] Shoes\n        - [ ] Laces\n    - [ ] Coat\n- [ ] Leave\n\n"
+        "3. Third\n4. Fourth\n    1. Inner\n    2. Outer\n5. Fifth\n"
+        "> Quoted\n```sh\nnpm install\nnpm *test*\n```\nThe end";
+    NPBlockStyle trailing;
+    NSUInteger level;
+    NSAttributedString *document = NPDecodeMarkdownWithListLevel(source, &trailing, &level);
+    [editor loadDocument:document trailingBlock:trailing listLevel:level];
+    [editor.tabUndoManager removeAllActions];
+    NSAttributedString *before = [editor.textStorage copy];
+    Expect([CopiedMarkdown(editor, pasteboard, editor.string) isEqualToString:source],
+           @"Copying the whole note gives its Markdown source.");
+    Expect(NSEqualRanges(editor.selectedRange, NSMakeRange(0, editor.string.length)) && !editor.tabUndoManager.canUndo &&
+           [editor.textStorage isEqualToAttributedString:before],
+           @"Copying keeps the note, the selection and the undo history.");
+
+    NSArray<NSArray<NSString *> *> *passages = @[
+        @[@"Trip plan", @"## Trip plan"],
+        @[@"Trip", @"Trip"],
+        @[@"plan\nA", @"plan\nA"],
+        @[@"important note", @"**important** note"],
+        @[@"map", @"[map](<https://example.com/a>)"],
+        @[@"Pack\n", @"- [ ] Pack\n"],
+        @[@"Pac", @"Pac"],
+        @[@"Shoes\nLaces\nCoat", @"- [x] Shoes\n    - [ ] Laces\n- [ ] Coat"],
+        @[@"Laces\nCoat\nLeave", @"- [ ] Laces\n- [ ] Coat\n- [ ] Leave"],
+        @[@"hoes\nLaces", @"hoes\n- [ ] Laces"],
+        @[@"Fourth\nInn", @"4. Fourth\n    1. Inn"],
+        @[@"Outer\nFifth", @"2. Outer\n5. Fifth"],
+        @[@"Inner\nOuter\nFifth", @"1. Inner\n2. Outer\n5. Fifth"],
+        @[@"Quoted", @"> Quoted"],
+        @[@"*test*", @"*test*"],
+        @[@"npm *test*", @"```sh\nnpm *test*\n```"],
+        @[@"install\nnpm", @"```sh\ninstall\nnpm\n```"],
+    ];
+    for (NSArray<NSString *> *passage in passages) {
+        NSString *copied = CopiedMarkdown(editor, pasteboard, passage[0]);
+        Expect([copied isEqualToString:passage[1]],
+               [NSString stringWithFormat:@"Copying “%@” gives “%@”, not “%@”.", passage[0], passage[1], copied]);
+    }
+
+    NSRange first = [editor.string rangeOfString:@"Trip plan"];
+    NSRange second = [editor.string rangeOfString:@"Quoted"];
+    editor.selectedRanges = @[[NSValue valueWithRange:first], [NSValue valueWithRange:second]];
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect([[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"## Trip plan\n> Quoted"],
+           @"Separate selections are copied on their own lines.");
+
+    Select(editor, 3);
+    [editor copyMarkdownToPasteboard:pasteboard];
+    [editor setSelectedRange:first];
+    [editor configureMarkdownEnabled:NO checkboxesEnabled:YES sortCompletedTasks:NO];
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect([[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"## Trip plan\n> Quoted"],
+           @"An empty selection or disabled Markdown leaves the clipboard alone.");
+
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:NO sortCompletedTasks:NO];
+    document = NPDecodeMarkdownWithOptions(@"# Tasks\n- [x] Literal **task**", &trailing, &level, NO);
+    [editor loadDocument:document trailingBlock:trailing listLevel:level];
+    Expect([CopiedMarkdown(editor, pasteboard, @"- [x] Literal **task**") isEqualToString:@"- [x] Literal **task**"],
+           @"Task syntax stays as typed with checkboxes off.");
+
+    [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:NO];
+    Load(editor, @"One\r\nTwo\r\nThree", NPBlockNumbered, 0);
+    Expect([CopiedMarkdown(editor, pasteboard, @"Two\r\nThree") isEqualToString:@"2. Two\r\n3. Three"],
+           @"Numbered items keep the numbers shown in the note.");
+    Load(editor, @"Sum: 2 * 3 * 4", NPBlockBody, 0);
+    Expect([CopiedMarkdown(editor, pasteboard, @"2 * 3 * 4") isEqualToString:@"2 \\* 3 \\* 4"],
+           @"Literal punctuation is escaped.");
+    Load(editor, @"Use ``` for a fence\n~~~ also works\n```\n*code*\n```", NPBlockBody, 0);
+    Expect([CopiedMarkdown(editor, pasteboard, @"```") isEqualToString:@"\\`\\`\\`"] &&
+           [CopiedMarkdown(editor, pasteboard, @"``` for a fence\n~~~") isEqualToString:@"\\`\\`\\` for a fence\n\\~\\~\\~"],
+           @"Part of a line doesn’t open a code fence.");
+    Expect([CopiedMarkdown(editor, pasteboard, @"```\n*code*\n```") isEqualToString:@"```\n*code*\n```"],
+           @"A fence typed as text is copied as it is.");
+
+    Load(editor, @"Sample", NPBlockBody, 0);
+    editor.selectedRange = NSMakeRange(0, 6);
+    [pasteboard clearContents];
+    [pasteboard setString:@"Kept" forType:NSPasteboardTypeString];
+    NSSearchField *search = [[NSSearchField alloc] initWithFrame:NSMakeRect(0, 0, 200, 24)];
+    [window.contentView addSubview:search];
+    Expect(editor.canCopyMarkdown && [window makeFirstResponder:search] && !editor.canCopyMarkdown && editor.selectedRange.length == 6,
+           @"Copying is unavailable while the search field has the cursor.");
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect([[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"Kept"], @"Searching leaves the clipboard alone.");
+    [window makeFirstResponder:editor];
+    window.testKeyWindow = NO;
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect(!editor.canCopyMarkdown && [[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"Kept"],
+           @"Copying needs the note window to be key.");
+    window.testKeyWindow = YES;
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect([[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"Sample"], @"Copying works again back in the note.");
+    [container addSubview:editor];
+    [container.window makeFirstResponder:editor];
+    [pasteboard releaseGlobally];
+    puts("PASS copy as Markdown");
+}
 
 static void TestImportedListNumbers(NPLiveEditor *editor) {
     [editor configureMarkdownEnabled:YES checkboxesEnabled:NO sortCompletedTasks:NO];
@@ -5271,6 +5389,7 @@ int main(void) {
         TestScrolledCheckboxCursor();
         TestMarkdownAndSnapshots();
         TestImportedListNumbers(editor);
+        TestCopyAsMarkdown(editor);
         TestMarkdownSourcePreservedOnSave();
         TestMarkdownModeForFileNotes();
         TestMarkdownFileTaskMarkers();

@@ -68,6 +68,7 @@ NSArray<NPShortcut *> *NPShortcuts(void) {
             Shortcut(@"redo", @"Redo", @"Edit", @"z", cmd | shift, YES),
             Shortcut(@"cut", @"Cut", @"Edit", @"x", cmd, YES),
             Shortcut(@"copy", @"Copy", @"Edit", @"c", cmd, YES),
+            Shortcut(@"copy-markdown", @"Copy as Markdown", @"Edit", @"", 0, YES),
             Shortcut(@"paste", @"Paste", @"Edit", @"v", cmd, YES),
             Shortcut(@"paste-markdown", @"Paste as Markdown", @"Edit", @"v", cmd | opt | shift, YES),
             Shortcut(@"select-all", @"Select All", @"Edit", @"a", cmd, YES),

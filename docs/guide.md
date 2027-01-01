@@ -14,7 +14,7 @@ Use **Find a setting** to search across Settings sections. Change a setting dire
 
 | Setting | What it enables |
 | --- | --- |
-| **Markdown formatting** | Live Markdown, the Format menu’s text styles, and **Edit → Paste as Markdown**. |
+| **Markdown formatting** | Live Markdown, the Format menu’s text styles, **Edit → Copy as Markdown**, and **Edit → Paste as Markdown**. |
 | **Wrap long lines** | Fit long lines to the editor width. On by default for new installations. |
 | **Show line numbers** | Number each line beside the editor. A wrapped line keeps one number, and copied text and saved files never include them. |
 | **Check spelling as you type** | Show macOS spelling hints in new and reopened notes. Automatic correction stays off. |
@@ -82,6 +82,8 @@ With **Markdown formatting** on, Notepad formats Markdown as you type. The **For
 Return continues an enabled list at its current level. On an empty nested item, Return moves back a level. On an empty top-level item, Return ends the list. With completed-item sorting on, changing a checkbox's state may move it within its uninterrupted task list, keeping any nested children with it.
 
 When writing between prewritten emphasis markers, press Right Arrow or Escape to finish that typing style. Live typing accepts `__italic__` as a convenience. Opening a Markdown file follows the usual convention that double underscores mean bold.
+
+**Edit → Copy as Markdown** puts the selected text on the clipboard as Markdown source, ready to paste into an issue or a README. Part of a line is copied without its heading or list marker. Ordinary **⌘C** still copies the visible text.
 
 **Edit → Paste as Markdown** formats supported Markdown from your clipboard. With **Make pasted URLs clickable** enabled, pasting a web address on its own creates a link. Links are kept with saved drafts.
 
