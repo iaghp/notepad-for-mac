@@ -993,12 +993,17 @@ static void CopyListMarker(NSAttributedString *source, NSUInteger position,
               selection:NSMakeRange(selection.location + plain.length, 0) actionName:@"Paste"];
 }
 
+// The selection stays highlighted while another field or window has the keyboard.
+- (BOOL)canCopyMarkdown {
+    return self.markdownEnabled && self.selectedRange.length && self.window.isKeyWindow && self.window.firstResponder == self;
+}
+
 - (void)copyAsMarkdown:(id)sender {
     [self copyMarkdownToPasteboard:NSPasteboard.generalPasteboard];
 }
 
 - (void)copyMarkdownToPasteboard:(NSPasteboard *)pasteboard {
-    if (!self.markdownEnabled || !self.selectedRange.length) return;
+    if (!self.canCopyMarkdown) return;
     NPMarkdownTextMode mode = self.checkboxesEnabled ? NPMarkdownFormatted : NPMarkdownLiteralTasks;
     NSMutableArray<NSString *> *passages = [NSMutableArray array];
     for (NSValue *range in self.selectedRanges) {

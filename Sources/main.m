@@ -2291,7 +2291,6 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
 }
 
 - (void)copyMarkdown:(id)sender {
-    if (!self.markdownEnabled) return;
     [[self activeEditor] copyAsMarkdown:sender];
 }
 
@@ -2325,9 +2324,8 @@ static NSButton *IconButton(NSString *symbol, NSString *label, id target, SEL ac
     if (item.action == @selector(saveFile:) || item.action == @selector(saveFileAs:)) return self.visibleNote != nil;
     if (item.action == @selector(exportNotes:)) return self.exportsNotes && self.session.notes.count > 0;
     if (item.action == @selector(revealInFinder:)) return [self.visibleNote existingFileURL] != nil;
-    if (item.action == @selector(formatInline:) || item.action == @selector(copyMarkdown:)) {
-        return self.markdownEnabled && [self activeEditor].selectedRange.length > 0;
-    }
+    if (item.action == @selector(formatInline:)) return self.markdownEnabled && [self activeEditor].selectedRange.length > 0;
+    if (item.action == @selector(copyMarkdown:)) return [self activeEditor].canCopyMarkdown;
     if (item.action == @selector(formatBlock:)) return self.markdownEnabled && [self activeEditor] != nil;
     if (item.action == @selector(toggleTask:)) return self.checkboxesEnabled && [[self activeEditor] hasTaskAtSelection];
     if (item.action == @selector(changeTextSize:)) {

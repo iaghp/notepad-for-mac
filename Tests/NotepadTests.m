@@ -1030,6 +1030,13 @@ static NSString *CopiedMarkdown(NPLiveEditor *editor, NSPasteboard *pasteboard, 
 }
 
 static void TestCopyAsMarkdown(NPLiveEditor *editor) {
+    NSView *container = editor.superview;
+    TabHoverTestWindow *window = [[TabHoverTestWindow alloc] initWithContentRect:container.bounds styleMask:NSWindowStyleMaskTitled
+                                                                         backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.testKeyWindow = YES;
+    [window.contentView addSubview:editor];
+    [window makeFirstResponder:editor];
     [editor configureMarkdownEnabled:YES checkboxesEnabled:YES sortCompletedTasks:NO];
     NSPasteboard *pasteboard = [NSPasteboard pasteboardWithUniqueName];
     NSString *source = @"## Trip plan\n"
@@ -1108,6 +1115,27 @@ static void TestCopyAsMarkdown(NPLiveEditor *editor) {
            @"Part of a line doesn’t open a code fence.");
     Expect([CopiedMarkdown(editor, pasteboard, @"```\n*code*\n```") isEqualToString:@"```\n*code*\n```"],
            @"A fence typed as text is copied as it is.");
+
+    Load(editor, @"Sample", NPBlockBody, 0);
+    editor.selectedRange = NSMakeRange(0, 6);
+    [pasteboard clearContents];
+    [pasteboard setString:@"Kept" forType:NSPasteboardTypeString];
+    NSSearchField *search = [[NSSearchField alloc] initWithFrame:NSMakeRect(0, 0, 200, 24)];
+    [window.contentView addSubview:search];
+    Expect(editor.canCopyMarkdown && [window makeFirstResponder:search] && !editor.canCopyMarkdown && editor.selectedRange.length == 6,
+           @"Copying is unavailable while the search field has the cursor.");
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect([[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"Kept"], @"Searching leaves the clipboard alone.");
+    [window makeFirstResponder:editor];
+    window.testKeyWindow = NO;
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect(!editor.canCopyMarkdown && [[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"Kept"],
+           @"Copying needs the note window to be key.");
+    window.testKeyWindow = YES;
+    [editor copyMarkdownToPasteboard:pasteboard];
+    Expect([[pasteboard stringForType:NSPasteboardTypeString] isEqualToString:@"Sample"], @"Copying works again back in the note.");
+    [container addSubview:editor];
+    [container.window makeFirstResponder:editor];
     [pasteboard releaseGlobally];
     puts("PASS copy as Markdown");
 }
